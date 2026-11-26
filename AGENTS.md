@@ -209,5 +209,5 @@ node --check webui\static\app.js
 - [ ] `pytest -q` 全绿（基线 269，新增用例数写进提交信息）
 - [ ] `ruff check .` 全绿；`node --check webui/static/app.js` 通过
 - [ ] 手动验证过：改后端 → 真调一次接口；改前端 → 浏览器里点一遍（含空状态）
-- [ ] `CHANGELOG.md`「未发布」有对应条目；用户可见行为改动同步了中英 README
+- [ ] 本次提交**没有**夹带 README / CHANGELOG（文档留到推送 GitHub 前一次性补齐）
 - [ ] 没有调试残留；没有提交运行期文件；没有 `git push`
