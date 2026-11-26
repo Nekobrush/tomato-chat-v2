@@ -95,6 +95,20 @@ def test_ai_name_is_not_a_bot_config_field(sandbox):
     assert cfg.AI_NAME != "mikan"
 
 
+def test_bot_accounts_roundtrip(sandbox):
+    merged, _ = config_store.save({"BOT_ACCOUNTS": {"123456789": "ignore", "987654321": "placeholder"}})
+
+    assert merged["BOT_ACCOUNTS"] == {"123456789": "ignore", "987654321": "placeholder"}
+    assert cfg.BOT_ACCOUNTS["123456789"] == "ignore"
+
+
+def test_bot_accounts_reject_bad_values(sandbox):
+    with pytest.raises(config_store.ConfigError):
+        config_store.save({"BOT_ACCOUNTS": {"123456789": "sometimes"}})
+    with pytest.raises(config_store.ConfigError):
+        config_store.save({"BOT_ACCOUNTS": {"abc": "full"}})
+
+
 @pytest.mark.parametrize(
     "payload",
     [

@@ -1006,12 +1006,47 @@
   /* -------------------------------------------------------- 视图：设置 */
 
   const SETTING_GROUPS = [
-    { title: "基本", keys: ["ALLOW_GROUPS", "VISION_ENABLED", "VISION_MAX_IMAGES", "VISION_MAX_BYTES", "SPLIT_PATTERN", "SPLIT_MAX_CHARS", "SPLIT_DELAY_BASE", "SPLIT_DELAY_PER_CHAR", "SPLIT_DELAY_JITTER"], desc: "机器人允许在哪些群说话、看不看图片，以及把长回复切成多条气泡的规则（AI 名字在「人格与提示词」里改）。" },
+    { title: "基本", keys: ["VISION_ENABLED", "VISION_MAX_IMAGES", "VISION_MAX_BYTES", "SPLIT_PATTERN", "SPLIT_MAX_CHARS", "SPLIT_DELAY_BASE", "SPLIT_DELAY_PER_CHAR", "SPLIT_DELAY_JITTER"], desc: "看不看图片，以及把长回复切成多条气泡的规则（AI 名字在「人格与提示词」里改，群白名单在「白名单」里）。" },
+    { title: "白名单", keys: ["ALLOW_GROUPS", "BOT_ACCOUNTS"], desc: "机器人只在白名单群里说话；被标记成 bot 的账号按各自策略写记忆（推送类 bot 建议完全忽略）。" },
     { title: "模型", keys: ["MODELS", "DEFAULT_SOURCE", "DEFAULT_MODEL_INDEX"], desc: "ollama 和 OpenAI 兼容（LM Studio / DeepSeek / OneAPI）都可以。" },
     { title: "生成参数", keys: ["GLOBAL_CTX", "PREDICT", "TEMPERATURE", "TOP_K", "TOP_P", "REPEAT_PENALTY", "REQUEST_TIMEOUT"], desc: "决定回复的长度和风格，改完立刻生效。" },
     { title: "行为概率", keys: ["DEFAULT_WATER_PROBABILITY", "SEND_IMAGE_PROBABILITY", "REPLY_PROBABILITY", "NORMAL_USER_MAX_WATER_PROBABILITY", "PENDING_DEBOUNCE", "PENDING_TTL", "MERGE_MAX_LEN", "RESP_LEN_LIMIT"], desc: "水群、发图、引用回复和合并消息的规则。" },
     { title: "记忆", keys: ["MAX_MEMORY", "MEMORY_TOKEN_BUDGET", "MEMORY_PERSIST_ENABLED"], desc: "每个群保留多少条上下文、最多占多少 token；开启持久化后重启不再失忆。" },
   ];
+
+  const BOT_POLICIES = [
+    ["ignore", "完全忽略"],
+    ["placeholder", "占位符代替"],
+    ["full", "完整记忆"],
+  ];
+
+  function botPolicyOptions(current) {
+    return BOT_POLICIES.map(
+      ([value, label]) => `<option value="${value}" ${value === current ? "selected" : ""}>${label}</option>`,
+    ).join("");
+  }
+
+  function botmarksEditor(marks) {
+    const rows = Object.entries(marks)
+      .map(
+        ([qq, policy]) => `
+        <div class="botmark-row" data-qq="${esc(qq)}">
+          <span class="mono">${esc(qq)}</span>
+          <select data-botmark-policy aria-label="${esc(qq)} 的记忆策略">${botPolicyOptions(policy)}</select>
+          <span class="spacer"></span>
+          <button type="button" class="danger-text" data-action="remove-botmark">删除</button>
+        </div>`,
+      )
+      .join("");
+    return `<div class="botmarks-editor" id="botmarks-editor">
+      ${rows || '<div class="empty small">还没有标记任何 bot 账号。</div>'}
+      <div class="botmark-add">
+        <input id="botmark-input" maxlength="12" inputmode="numeric" placeholder="QQ 号">
+        <select id="botmark-policy" aria-label="新 bot 的记忆策略">${botPolicyOptions("placeholder")}</select>
+        <button type="button" data-action="add-botmark">标记为 bot</button>
+      </div>
+    </div>`;
+  }
 
   function fieldByKey(key) {
     return state.fields.find((field) => field.key === key) || { key, label: key, kind: "str" };
@@ -1024,6 +1059,9 @@
         (group) => `<span class="tag" data-group="${esc(group)}">${esc(group)}<button type="button" data-action="remove-chip" aria-label="移除 ${esc(group)}">×</button></span>`,
       );
       return `<div class="groups-editor" id="groups-editor">${groups.join("")}<input id="group-chip-input" maxlength="12" inputmode="numeric" placeholder="群号 + 回车"></div>`;
+    }
+    if (field.kind === "botmarks") {
+      return botmarksEditor(value || {});
     }
     if (field.kind === "source") {
       const names = Object.keys(state.config?.MODELS || {});
@@ -1210,6 +1248,13 @@
       else values[field.key] = el.value;
     }
     values.ALLOW_GROUPS = $$("#groups-editor .tag").map((tag) => tag.dataset.group);
+    const marks = {};
+    for (const row of $$("#botmarks-editor .botmark-row")) {
+      const qq = row.dataset.qq || "";
+      const policy = row.querySelector("[data-botmark-policy]")?.value || "";
+      if (qq && policy) marks[qq] = policy;
+    }
+    values.BOT_ACCOUNTS = marks;
     values.MODELS = collectModels();
     return values;
   }
@@ -1957,6 +2002,11 @@
         if (form) form.requestSubmit();
         return;
       }
+      if (target.id === "botmark-input" && event.key === "Enter") {
+        event.preventDefault();
+        $('#botmarks-editor [data-action="add-botmark"]')?.click();
+        return;
+      }
       if (target.id === "group-chip-input" && event.key === "Enter") {
         event.preventDefault();
         const value = target.value.trim();
@@ -1980,6 +2030,43 @@
     });
 
     $("#title-edit").addEventListener("click", () => beginRenameGroup());
+
+    $("#view").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      const action = button.dataset.action;
+      if (action === "add-botmark") {
+        event.preventDefault();
+        const input = $("#botmark-input");
+        const policy = $("#botmark-policy")?.value || "placeholder";
+        const qq = (input?.value || "").trim();
+        if (!/^\d{3,12}$/.test(qq)) {
+          toast("QQ 号应为 3-12 位数字", "error");
+          return;
+        }
+        if ($(`#botmarks-editor .botmark-row[data-qq="${qq}"]`)) {
+          toast("这个 QQ 已经标记过了", "error");
+          return;
+        }
+        const holder = $("#botmarks-editor .empty");
+        if (holder) holder.remove();
+        const row = document.createElement("div");
+        row.className = "botmark-row";
+        row.dataset.qq = qq;
+        row.innerHTML = `<span class="mono">${esc(qq)}</span>
+          <select data-botmark-policy aria-label="${esc(qq)} 的记忆策略">${botPolicyOptions(policy)}</select>
+          <span class="spacer"></span>
+          <button type="button" class="danger-text" data-action="remove-botmark">删除</button>`;
+        $("#botmarks-editor .botmark-add").before(row);
+        if (input) input.value = "";
+        markDirty();
+      } else if (action === "remove-botmark") {
+        event.preventDefault();
+        const row = button.closest(".botmark-row");
+        if (row) row.remove();
+        markDirty();
+      }
+    });
     document.addEventListener("click", (event) => {
       if (!event.target.closest("#title")) return;
       if (state.view !== "group" || state.groupId === WEBUI_TEST) return;

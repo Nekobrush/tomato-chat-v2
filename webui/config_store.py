@@ -19,6 +19,8 @@ OVERLAY_NAME = "webui_config.json"
 
 # 网页表单里展示的字段。kind 决定输入控件和校验方式。
 FIELDS: list[dict[str, Any]] = [
+    {"key": "BOT_ACCOUNTS", "label": "bot 账号与记忆策略", "kind": "botmarks",
+     "help": "把其他机器人账号标记出来：完全忽略 / 用占位符代替 / 完整记忆。"},
     {"key": "ALLOW_GROUPS", "label": "允许的群号", "kind": "groups",
      "help": "严格白名单：不在列表里的群不会收到任何回复"},
     {"key": "DEFAULT_SOURCE", "label": "默认模型源", "kind": "source"},
@@ -77,6 +79,9 @@ FIELDS: list[dict[str, Any]] = [
     {"key": "VISION_MAX_BYTES", "label": "单张图大小上限（字节）", "kind": "int", "min": 65536, "max": 33554432},
 ]
 
+BOT_MEMORY_POLICIES: tuple[str, ...] = ("ignore", "placeholder", "full")
+_BOT_MEMORY_POLICIES = set(BOT_MEMORY_POLICIES)
+
 FIELD_BY_KEY: dict[str, dict[str, Any]] = {field["key"]: field for field in FIELDS}
 
 _GROUP_ID = re.compile(r"^\d{3,12}$")
@@ -113,6 +118,8 @@ def effective() -> dict[str, Any]:
         key = field["key"]
         if key == "ALLOW_GROUPS":
             values[key] = sorted(str(gid) for gid in cfg.ALLOW_GROUPS)
+        elif key == "BOT_ACCOUNTS":
+            values[key] = {str(qq): str(policy) for qq, policy in cfg.BOT_ACCOUNTS.items()}
         elif key == "MODELS":
             values[key] = deepcopy(cfg.MODELS)
         else:
@@ -220,6 +227,20 @@ def _coerce(field: dict[str, Any], value: Any) -> Any:
             if gid not in groups:
                 groups.append(gid)
         return groups
+    if kind == "botmarks":
+        if not isinstance(value, (dict, list)):
+            raise ConfigError("bot 标记必须是「QQ: 策略」形式的对象")
+        pairs = value.items() if isinstance(value, dict) else value
+        marks: dict[str, str] = {}
+        for raw_qq, raw_policy in pairs:
+            qq = str(raw_qq).strip()
+            policy = str(raw_policy).strip().lower()
+            if not _GROUP_ID.match(qq):
+                raise ConfigError(f"QQ 号 {qq!r} 不合法（应为 3-12 位数字）")
+            if policy not in _BOT_MEMORY_POLICIES:
+                raise ConfigError(f"bot {qq} 的记忆策略不支持：{policy}")
+            marks[qq] = policy
+        return marks
     if kind == "source":
         source = str(value).strip()
         if not source:
@@ -262,6 +283,8 @@ def apply_to_cfg(values: dict[str, Any]) -> None:
     for key, value in values.items():
         if key == "ALLOW_GROUPS":
             setattr(cfg, key, {str(gid) for gid in value})
+        elif key == "BOT_ACCOUNTS":
+            setattr(cfg, key, {str(qq): str(policy) for qq, policy in value.items()})
         else:
             setattr(cfg, key, value)
 
@@ -281,6 +304,7 @@ def save(values: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
 
     merged = {**current, **clean}
     merged["ALLOW_GROUPS"] = sorted(merged["ALLOW_GROUPS"])
+    merged["BOT_ACCOUNTS"] = dict(sorted(merged["BOT_ACCOUNTS"].items()))
 
     models = merged["MODELS"]
     if merged["DEFAULT_SOURCE"] not in models:

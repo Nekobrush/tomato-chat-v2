@@ -91,6 +91,15 @@ def format_user_message(
     return f"[{timestamp}]{nickname}({user_id}):\n{text}"
 
 
+BOT_PLACEHOLDER = "〔这是机器人消息，内容已省略〕"
+
+
+def bot_memory_policy(user_id: int | str) -> str:
+    """返回这个 QQ 号的记忆策略：ignore / placeholder / full（未标记的就是 full）。"""
+    policy = str(cfg.BOT_ACCOUNTS.get(str(user_id), "") or "").strip().lower()
+    return policy if policy in {"ignore", "placeholder", "full"} else "full"
+
+
 def remember_user(
     group_id: str,
     nickname: str,
@@ -99,6 +108,11 @@ def remember_user(
     occurred_at: int | None = None,
 ) -> None:
     """记录用户消息。应在取群锁之前调用，让没抢到锁的消息也能按真实顺序落库。"""
+    policy = bot_memory_policy(user_id)
+    if policy == "ignore":
+        return
+    if policy == "placeholder":
+        text = BOT_PLACEHOLDER
     store.append(group_id, "user", format_user_message(nickname, user_id, text, occurred_at))
 
 

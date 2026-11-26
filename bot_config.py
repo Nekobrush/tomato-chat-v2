@@ -20,6 +20,14 @@ AI_NAME = "tomato"
 # 或群聊页的「添加」里填自己的群，会存进 webui_config.json。
 ALLOW_GROUPS: set[str] = set()
 
+# 被标记为 bot 的 QQ 号及其记忆策略：
+#   "ignore"      完全忽略（不写进记忆）
+#   "placeholder" 以占位符代替内容（知道有人说过话，但不知道说了什么）
+#   "full"        完整记忆（和其他人一样）
+# 典型用法：推送类 bot 设 ignore，模型驱动的 bot 设 placeholder 或 full。
+BOT_ACCOUNTS: dict[str, str] = {}
+
+
 # 管理员请在 `.env` 的 SUPERUSERS 里配置（NoneBot2 原生配置）。
 # 群主/群管理员会自动获得群级指令权限（开关水群、清空记忆等）。
 

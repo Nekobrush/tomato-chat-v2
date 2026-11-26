@@ -100,6 +100,25 @@ def test_compose_applies_prefix_and_suffix(monkeypatch: pytest.MonkeyPatch) -> N
     assert message.extract_plain_text() == "【tomato】你好（喵）"
 
 
+def test_bot_accounts_ignore_and_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline.store.clear("bot-policy")
+    monkeypatch.setattr(cfg, "BOT_ACCOUNTS", {"111": "ignore", "222": "placeholder"})
+
+    pipeline.remember_user("bot-policy", "推送bot", 111, "今天的新闻……")
+    assert pipeline.store.count("bot-policy") == 0
+
+    pipeline.remember_user("bot-policy", "傻妞", 222, "我来聊两句")
+    records = pipeline.store.records("bot-policy")
+    assert len(records) == 1
+    assert "傻妞(222)" in records[0].content
+    assert pipeline.BOT_PLACEHOLDER in records[0].content
+    assert "我来聊两句" not in records[0].content
+
+    pipeline.remember_user("bot-policy", "普通人", 333, "正常内容")
+    assert "正常内容" in pipeline.store.records("bot-policy")[-1].content
+    pipeline.store.clear("bot-policy")
+
+
 def test_format_user_message() -> None:
     text = pipeline.format_user_message("小明", 123, "你好")
     head, _, body = text.partition("\n")
