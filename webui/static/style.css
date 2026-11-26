@@ -440,24 +440,19 @@ dialog::backdrop{background:#0d111a66}
   resize: vertical;
 }
 
-/* 单群概览：群名片 + 记忆占用 */
-.group-head {
-  display: flex; align-items: center; gap: 14px;
-  padding: 16px 18px; margin-bottom: 16px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+/* 顶栏群名 + 就地编辑 */
+.title-row { display: flex; align-items: center; gap: 8px; }
+.title-edit {
+  border: 1px solid transparent; background: none; padding: 2px 6px; border-radius: 7px;
+  color: var(--ink-3); font-size: 15px; line-height: 1; cursor: pointer;
 }
-.group-avatar {
-  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 14px;
-  display: grid; place-items: center; font-size: 20px; font-weight: 600;
-  color: var(--accent-ink); background: var(--accent);
+.title-edit:hover { border-color: var(--line-strong); color: var(--accent); background: var(--raised); }
+.title-rename {
+  font: inherit; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;
+  width: min(420px, 46vw); padding: 2px 8px; border-radius: 8px;
+  border: 1px solid var(--accent-line); background: var(--field); color: var(--ink);
 }
-.group-head-main { flex: 1; min-width: 0; }
-.group-head-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.group-head-title strong { font-size: 18px; }
-.group-head-title .mono { color: var(--ink-3); font-size: 12.5px; }
-.group-head-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.group-head form { margin: 0 0 0 auto; display: flex; gap: 8px; align-items: center; }
-.group-head input { width: 170px; }
+.title-rename:focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 
 .meter { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 10px 0 12px; }
 .meter span { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .3s ease; }

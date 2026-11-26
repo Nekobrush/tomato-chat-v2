@@ -260,12 +260,15 @@
     for (const group of visible) {
       const active = state.view === "group" && state.groupId === group.group_id;
       const dot = group.water_enabled ? "live" : "warn";
+      const custom = (group.name || "").trim();
+      const label = custom && custom !== group.group_id ? custom : `群 ${group.group_id}`;
+      const sub = custom && custom !== group.group_id ? group.group_id : `记忆 ${num(group.records)}/${num(group.max_records)} · 水群 ${pct(group.water_probability)}`;
       entries.push(`
         <button type="button" class="group ${active ? "active" : ""}" data-group="${group.group_id}">
           <span class="group-avatar">${esc(group.group_id.slice(-2))}<span class="dot ${dot}"></span></span>
           <span>
-            <span class="group-name">群 ${esc(group.group_id)}</span>
-            <span class="group-sub">记忆 ${num(group.records)}/${num(group.max_records)} · 水群 ${pct(group.water_probability)}</span>
+            <span class="group-name">${esc(label)}</span>
+            <span class="group-sub">${esc(sub)}</span>
           </span>
         </button>`);
     }
@@ -315,7 +318,6 @@
             group?.water_enabled ? `<span class="status-pill ok">自动聊天</span>` : `<span class="status-pill">自动聊天关闭</span>`,
             `<span>记忆 ${num(group?.records)}/${num(group?.max_records)}</span>`,
             `<span>水群 ${pct(group?.water_probability)}</span>`,
-            group?.name ? `<span>${esc(group.name)}</span>` : "",
           ];
       actions = test
         ? [
@@ -361,9 +363,59 @@
 
     const metaHtml = meta.join("");
     const actionsHtml = actions.join("");
-    if ($("#title").textContent !== title) $("#title").textContent = title;
-    if ($("#meta").innerHTML !== metaHtml) $("#meta").innerHTML = metaHtml;
-    if ($("#actions").innerHTML !== actionsHtml) $("#actions").innerHTML = actionsHtml;
+    const canRename = state.view === "group" && state.groupId !== WEBUI_TEST;
+    const editBtn = $("#title-edit");
+    if (editBtn && !$("#title-rename")) editBtn.hidden = !canRename;
+    const titleEl = $("#title");
+    if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
+    const metaEl = $("#meta");
+    if (metaEl && metaEl.innerHTML !== metaHtml) metaEl.innerHTML = metaHtml;
+    const actionsEl = $("#actions");
+    if (actionsEl && actionsEl.innerHTML !== actionsHtml) actionsEl.innerHTML = actionsHtml;
+  }
+
+  function beginRenameGroup() {
+    const title = $("#title");
+    const current = (currentGroup()?.name || "").trim();
+    if (!title || !state.groupId || $("#title-rename")) return;
+    const input = document.createElement("input");
+    input.id = "title-rename";
+    input.className = "title-rename";
+    input.maxLength = 40;
+    input.placeholder = current || `群 ${state.groupId}`;
+    $("#title-edit").hidden = true;
+    title.replaceWith(input);
+    input.focus();
+    let settled = false;
+    const restore = (nextTitle) => {
+      const heading = document.createElement("h1");
+      heading.id = "title";
+      heading.textContent = nextTitle;
+      input.replaceWith(heading);
+      heading.classList.add("title-clickable");
+      $("#title-edit").hidden = false;
+    };
+    const finish = async (commit) => {
+      if (settled) return;
+      settled = true;
+      const value = input.value.trim();
+      if (!commit || value === current) {
+        restore(current || `群 ${state.groupId}`);
+        return;
+      }
+      restore(value || `群 ${state.groupId}`);
+      await renameGroup(value);
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
   }
 
   function renderTabs() {
@@ -615,10 +667,6 @@
   function viewGroup() {
     const status = state.status;
     const group = currentGroup();
-    const customName = (group?.name || "").trim();
-    const hasName = Boolean(customName && customName !== state.groupId);
-    const title = hasName ? customName : `群 ${state.groupId || "—"}`;
-    const avatarText = hasName ? customName.slice(0, 1) : "#";
     const records = group?.records ?? 0;
     const maxRecords = group?.max_records || status.stats.max_memory;
     const tokens = group?.tokens ?? 0;
@@ -633,25 +681,6 @@
     return `
       <div class="page">
         <div class="live-block" data-block="cards">
-          <div class="group-head">
-            <div class="group-avatar">${esc(avatarText)}</div>
-            <div class="group-head-main">
-              <div class="group-head-title">
-                <strong>${esc(title)}</strong>
-                ${hasName ? `<span class="mono">${esc(state.groupId || "—")}</span>` : ""}
-              </div>
-              <div class="group-head-meta">
-                ${group?.enabled ? '<span class="status-pill ok">响应中</span>' : '<span class="status-pill">已停止响应</span>'}
-                ${group?.water_enabled ? '<span class="status-pill accent">自动聊天开</span>' : '<span class="status-pill">自动聊天关</span>'}
-                <span class="hint">水群概率 ${pct(group?.water_probability)}</span>
-              </div>
-            </div>
-            <form id="group-rename" class="inline-form">
-              <input id="group-name-input" maxlength="40" value="${esc(group?.name || "")}" placeholder="群名备注">
-              <button type="submit">改名</button>
-            </form>
-          </div>
-
           <div class="status-sections">
             <div class="status-card">
               <h3>对话设置</h3>
@@ -1948,6 +1977,13 @@
         target.value = "";
         markDirty();
       }
+    });
+
+    $("#title-edit").addEventListener("click", () => beginRenameGroup());
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#title")) return;
+      if (state.view !== "group" || state.groupId === WEBUI_TEST) return;
+      beginRenameGroup();
     });
 
     $("#view").addEventListener("submit", (event) => {

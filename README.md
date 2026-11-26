@@ -24,9 +24,10 @@ multimodal image input.
   concurrency and vision support can be set per source.
 - **Web console** at `http://127.0.0.1:8765/webui/` — live status, per-group pages, model
   switching, log viewer, and a prompt editor. Each group shows its QQ group **name** (fetched
-  and cached in `data/group_names.json`, renameable from the console) and has its own overview:
-  the group card, chat switches, water probability, and a memory block (records, token budget,
-  the five most recent entries, one click to the full memory list). The "Models & settings"
+  and cached in `data/group_names.json`; click the pencil next to the title, or the title
+  itself, to rename it in place) and has its own overview: chat switches, water probability,
+  and a memory block (records, token budget, the five most recent entries, one click to the
+  full memory list). The "Models & settings"
   and "Persona & prompts" tabs paginate by category in the left index (one page at a time)
   instead of scrolling a single long page.
 - **Test group chat** — a local chat room that never touches QQ: create as many simulated
