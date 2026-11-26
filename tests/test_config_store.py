@@ -96,10 +96,25 @@ def test_ai_name_is_not_a_bot_config_field(sandbox):
 
 
 def test_bot_accounts_roundtrip(sandbox):
-    merged, _ = config_store.save({"BOT_ACCOUNTS": {"123456789": "ignore", "987654321": "placeholder"}})
+    merged, _ = config_store.save(
+        {
+            "BOT_ACCOUNTS": {
+                "123456789": {"memory": "ignore", "reply": "ignore"},
+                "987654321": {"memory": "placeholder", "reply": "mention"},
+            }
+        }
+    )
 
-    assert merged["BOT_ACCOUNTS"] == {"123456789": "ignore", "987654321": "placeholder"}
-    assert cfg.BOT_ACCOUNTS["123456789"] == "ignore"
+    marks = merged["BOT_ACCOUNTS"]
+    assert marks["123456789"] == {"memory": "ignore", "reply": "ignore"}
+    assert marks["987654321"] == {"memory": "placeholder", "reply": "mention"}
+    assert cfg.BOT_ACCOUNTS["987654321"]["reply"] == "mention"
+
+
+def test_bot_accounts_accept_legacy_string(sandbox):
+    merged, _ = config_store.save({"BOT_ACCOUNTS": {"123456789": "ignore"}})
+
+    assert merged["BOT_ACCOUNTS"]["123456789"] == {"memory": "ignore", "reply": "normal"}
 
 
 def test_bot_accounts_reject_bad_values(sandbox):
@@ -107,6 +122,10 @@ def test_bot_accounts_reject_bad_values(sandbox):
         config_store.save({"BOT_ACCOUNTS": {"123456789": "sometimes"}})
     with pytest.raises(config_store.ConfigError):
         config_store.save({"BOT_ACCOUNTS": {"abc": "full"}})
+    with pytest.raises(config_store.ConfigError):
+        config_store.save(
+            {"BOT_ACCOUNTS": {"123456789": {"memory": "full", "reply": "sometimes"}}}
+        )
 
 
 @pytest.mark.parametrize(

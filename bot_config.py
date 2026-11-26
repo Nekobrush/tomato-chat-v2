@@ -20,12 +20,15 @@ AI_NAME = "tomato"
 # 或群聊页的「添加」里填自己的群，会存进 webui_config.json。
 ALLOW_GROUPS: set[str] = set()
 
-# 被标记为 bot 的 QQ 号及其记忆策略：
-#   "ignore"      完全忽略（不写进记忆）
-#   "placeholder" 以占位符代替内容（知道有人说过话，但不知道说了什么）
-#   "full"        完整记忆（和其他人一样）
-# 典型用法：推送类 bot 设 ignore，模型驱动的 bot 设 placeholder 或 full。
-BOT_ACCOUNTS: dict[str, str] = {}
+# 被标记为 bot 的 QQ 号及其行为策略（值是 {memory, reply}）：
+#   memory: "ignore" 完全不写记忆 / "placeholder" 只留一个占位符 / "full" 照常
+#   reply : "ignore" 完全不理会 / "mention" 只回应 @ /
+#           "mention_low" 只回应 @ 且再掷一次骰子 / "normal" 照常
+# 典型用法：推送类 bot 用 {"memory": "ignore", "reply": "ignore"}；
+#           模型驱动的 bot 用 {"memory": "placeholder", "reply": "normal"}。
+BOT_ACCOUNTS: dict[str, dict[str, str]] = {}
+# mention_low 策略下，被 @ 时还要再掷一次骰子，低于这个概率才回复
+BOT_MENTION_LOW_PROBABILITY = 0.55
 
 
 # 管理员请在 `.env` 的 SUPERUSERS 里配置（NoneBot2 原生配置）。

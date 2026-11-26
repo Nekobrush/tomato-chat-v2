@@ -130,6 +130,35 @@
   </form>
 </dialog>
 
+<dialog id="botmark-dialog" class="dialog botmark-dialog">
+  <form method="dialog">
+    <div class="dialog-head"><h2 id="botmark-title">添加 bot 账号</h2></div>
+    <div class="dialog-body">
+      <p class="hint">被标记的 QQ 号会按这里的策略处理：记忆决定它的发言怎么进上下文，回复决定要不要理它。</p>
+      <label class="field-row">
+        <span>QQ 号</span>
+        <input id="botmark-qq" maxlength="12" inputmode="numeric" placeholder="例如 123456789">
+      </label>
+      <label class="field-row">
+        <span>记忆策略</span>
+        <select id="botmark-memory"></select>
+      </label>
+      <label class="field-row">
+        <span>回复策略</span>
+        <select id="botmark-reply"></select>
+      </label>
+      <p id="botmark-error" class="form-error" hidden></p>
+    </div>
+    <div class="dialog-foot">
+      <span>标记只在本地生效，不会影响 QQ 里的实际关系</span>
+      <div class="dialog-foot-actions">
+        <button value="cancel" type="submit" class="ghost">取消</button>
+        <button id="botmark-ok" value="ok" type="submit" class="primary">保存</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <div id="toast" class="toast" hidden></div>
 </body>
 </html>

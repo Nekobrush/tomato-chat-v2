@@ -19,8 +19,8 @@ OVERLAY_NAME = "webui_config.json"
 
 # 网页表单里展示的字段。kind 决定输入控件和校验方式。
 FIELDS: list[dict[str, Any]] = [
-    {"key": "BOT_ACCOUNTS", "label": "bot 账号与记忆策略", "kind": "botmarks",
-     "help": "把其他机器人账号标记出来：完全忽略 / 用占位符代替 / 完整记忆。"},
+    {"key": "BOT_ACCOUNTS", "label": "bot 账号与行为策略", "kind": "botmarks",
+     "help": "把其他机器人账号标记出来，各自配置记忆策略与回复策略。"},
     {"key": "ALLOW_GROUPS", "label": "允许的群号", "kind": "groups",
      "help": "严格白名单：不在列表里的群不会收到任何回复"},
     {"key": "DEFAULT_SOURCE", "label": "默认模型源", "kind": "source"},
@@ -80,7 +80,10 @@ FIELDS: list[dict[str, Any]] = [
 ]
 
 BOT_MEMORY_POLICIES: tuple[str, ...] = ("ignore", "placeholder", "full")
+BOT_REPLY_POLICIES: tuple[str, ...] = ("ignore", "mention", "mention_low", "normal")
+BOT_DEFAULT_POLICY = {"memory": "full", "reply": "normal"}
 _BOT_MEMORY_POLICIES = set(BOT_MEMORY_POLICIES)
+_BOT_REPLY_POLICIES = set(BOT_REPLY_POLICIES)
 
 FIELD_BY_KEY: dict[str, dict[str, Any]] = {field["key"]: field for field in FIELDS}
 
@@ -119,7 +122,12 @@ def effective() -> dict[str, Any]:
         if key == "ALLOW_GROUPS":
             values[key] = sorted(str(gid) for gid in cfg.ALLOW_GROUPS)
         elif key == "BOT_ACCOUNTS":
-            values[key] = {str(qq): str(policy) for qq, policy in cfg.BOT_ACCOUNTS.items()}
+            values[key] = {
+                str(qq): {**BOT_DEFAULT_POLICY, **dict(raw)}
+                if isinstance(raw, dict)
+                else {**BOT_DEFAULT_POLICY, "memory": str(raw)}
+                for qq, raw in cfg.BOT_ACCOUNTS.items()
+            }
         elif key == "MODELS":
             values[key] = deepcopy(cfg.MODELS)
         else:
@@ -231,15 +239,20 @@ def _coerce(field: dict[str, Any], value: Any) -> Any:
         if not isinstance(value, (dict, list)):
             raise ConfigError("bot 标记必须是「QQ: 策略」形式的对象")
         pairs = value.items() if isinstance(value, dict) else value
-        marks: dict[str, str] = {}
-        for raw_qq, raw_policy in pairs:
+        marks: dict[str, dict[str, str]] = {}
+        for raw_qq, raw_rule in pairs:
             qq = str(raw_qq).strip()
-            policy = str(raw_policy).strip().lower()
             if not _GROUP_ID.match(qq):
                 raise ConfigError(f"QQ 号 {qq!r} 不合法（应为 3-12 位数字）")
-            if policy not in _BOT_MEMORY_POLICIES:
-                raise ConfigError(f"bot {qq} 的记忆策略不支持：{policy}")
-            marks[qq] = policy
+            # 兼容旧格式 {QQ: "ignore"} -> {QQ: {memory, reply}}
+            rule = {"memory": str(raw_rule)} if isinstance(raw_rule, str) else dict(raw_rule or {})
+            memory = str(rule.get("memory") or BOT_DEFAULT_POLICY["memory"]).strip().lower()
+            reply = str(rule.get("reply") or BOT_DEFAULT_POLICY["reply"]).strip().lower()
+            if memory not in _BOT_MEMORY_POLICIES:
+                raise ConfigError(f"bot {qq} 的记忆策略不支持：{memory}")
+            if reply not in _BOT_REPLY_POLICIES:
+                raise ConfigError(f"bot {qq} 的回复策略不支持：{reply}")
+            marks[qq] = {"memory": memory, "reply": reply}
         return marks
     if kind == "source":
         source = str(value).strip()
@@ -284,7 +297,7 @@ def apply_to_cfg(values: dict[str, Any]) -> None:
         if key == "ALLOW_GROUPS":
             setattr(cfg, key, {str(gid) for gid in value})
         elif key == "BOT_ACCOUNTS":
-            setattr(cfg, key, {str(qq): str(policy) for qq, policy in value.items()})
+            setattr(cfg, key, {str(qq): dict(rule) for qq, rule in value.items()})
         else:
             setattr(cfg, key, value)
 

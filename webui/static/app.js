@@ -1007,45 +1007,131 @@
 
   const SETTING_GROUPS = [
     { title: "基本", keys: ["VISION_ENABLED", "VISION_MAX_IMAGES", "VISION_MAX_BYTES", "SPLIT_PATTERN", "SPLIT_MAX_CHARS", "SPLIT_DELAY_BASE", "SPLIT_DELAY_PER_CHAR", "SPLIT_DELAY_JITTER"], desc: "看不看图片，以及把长回复切成多条气泡的规则（AI 名字在「人格与提示词」里改，群白名单在「白名单」里）。" },
-    { title: "白名单", keys: ["ALLOW_GROUPS", "BOT_ACCOUNTS"], desc: "机器人只在白名单群里说话；被标记成 bot 的账号按各自策略写记忆（推送类 bot 建议完全忽略）。" },
+    { title: "白名单", keys: ["ALLOW_GROUPS", "BOT_ACCOUNTS"], desc: "机器人只在白名单群里说话；被标记成 bot 的账号按各自策略写记忆、决定要不要回应。" },
     { title: "模型", keys: ["MODELS", "DEFAULT_SOURCE", "DEFAULT_MODEL_INDEX"], desc: "ollama 和 OpenAI 兼容（LM Studio / DeepSeek / OneAPI）都可以。" },
     { title: "生成参数", keys: ["GLOBAL_CTX", "PREDICT", "TEMPERATURE", "TOP_K", "TOP_P", "REPEAT_PENALTY", "REQUEST_TIMEOUT"], desc: "决定回复的长度和风格，改完立刻生效。" },
     { title: "行为概率", keys: ["DEFAULT_WATER_PROBABILITY", "SEND_IMAGE_PROBABILITY", "REPLY_PROBABILITY", "NORMAL_USER_MAX_WATER_PROBABILITY", "PENDING_DEBOUNCE", "PENDING_TTL", "MERGE_MAX_LEN", "RESP_LEN_LIMIT"], desc: "水群、发图、引用回复和合并消息的规则。" },
     { title: "记忆", keys: ["MAX_MEMORY", "MEMORY_TOKEN_BUDGET", "MEMORY_PERSIST_ENABLED"], desc: "每个群保留多少条上下文、最多占多少 token；开启持久化后重启不再失忆。" },
   ];
 
-  const BOT_POLICIES = [
+  const BOT_MEMORY_OPTIONS = [
     ["ignore", "完全忽略"],
     ["placeholder", "占位符代替"],
     ["full", "完整记忆"],
   ];
 
-  function botPolicyOptions(current) {
-    return BOT_POLICIES.map(
-      ([value, label]) => `<option value="${value}" ${value === current ? "selected" : ""}>${label}</option>`,
-    ).join("");
+  const BOT_REPLY_OPTIONS = [
+    ["ignore", "完全忽略"],
+    ["mention", "仅 @"],
+    ["mention_low", "仅 @，且降低回复意愿"],
+    ["normal", "常规策略"],
+  ];
+
+  const BOT_DEFAULT_RULE = { memory: "full", reply: "normal" };
+
+  function optionsHtml(options, current) {
+    return options
+      .map(([value, label]) => `<option value="${value}" ${value === current ? "selected" : ""}>${label}</option>`)
+      .join("");
+  }
+
+  function optionLabel(options, value) {
+    const hit = options.find(([key]) => key === value);
+    return hit ? hit[1] : value;
+  }
+
+  function botRule(raw) {
+    if (typeof raw === "string") return { ...BOT_DEFAULT_RULE, memory: raw };
+    const rule = raw && typeof raw === "object" ? raw : {};
+    return {
+      memory: String(rule.memory || BOT_DEFAULT_RULE.memory),
+      reply: String(rule.reply || BOT_DEFAULT_RULE.reply),
+    };
+  }
+
+  function botmarkRowHtml(qq, rule) {
+    const summary = `记忆：${optionLabel(BOT_MEMORY_OPTIONS, rule.memory)} · 回复：${optionLabel(BOT_REPLY_OPTIONS, rule.reply)}`;
+    return `<span class="mono">${esc(qq)}</span>
+      <span class="botmark-summary">${esc(summary)}</span>
+      <span class="spacer"></span>
+      <button type="button" class="ghost small" data-action="edit-botmark" data-qq="${esc(qq)}">编辑</button>
+      <button type="button" class="danger-text" data-action="remove-botmark">删除</button>`;
   }
 
   function botmarksEditor(marks) {
     const rows = Object.entries(marks)
-      .map(
-        ([qq, policy]) => `
-        <div class="botmark-row" data-qq="${esc(qq)}">
-          <span class="mono">${esc(qq)}</span>
-          <select data-botmark-policy aria-label="${esc(qq)} 的记忆策略">${botPolicyOptions(policy)}</select>
-          <span class="spacer"></span>
-          <button type="button" class="danger-text" data-action="remove-botmark">删除</button>
-        </div>`,
-      )
+      .map(([qq, raw]) => {
+        const rule = botRule(raw);
+        return `
+        <div class="botmark-row" data-qq="${esc(qq)}" data-memory="${esc(rule.memory)}" data-reply="${esc(rule.reply)}">
+          ${botmarkRowHtml(qq, rule)}
+        </div>`;
+      })
       .join("");
     return `<div class="botmarks-editor" id="botmarks-editor">
-      ${rows || '<div class="empty small">还没有标记任何 bot 账号。</div>'}
-      <div class="botmark-add">
-        <input id="botmark-input" maxlength="12" inputmode="numeric" placeholder="QQ 号">
-        <select id="botmark-policy" aria-label="新 bot 的记忆策略">${botPolicyOptions("placeholder")}</select>
-        <button type="button" data-action="add-botmark">标记为 bot</button>
+      <div class="botmark-head">
+        <button type="button" class="primary small" data-action="add-botmark">添加 bot 账号</button>
       </div>
+      <div class="botmark-list">${rows || '<div class="empty small">还没有标记任何 bot 账号。</div>'}</div>
     </div>`;
+  }
+
+  function openBotmarkDialog(qq, rule) {
+    const dialog = $("#botmark-dialog");
+    if (!dialog) return;
+    const qqInput = $("#botmark-qq");
+    const memorySelect = $("#botmark-memory");
+    const replySelect = $("#botmark-reply");
+    const errorBox = $("#botmark-error");
+    const title = $("#botmark-title");
+    const editing = Boolean(qq);
+    memorySelect.innerHTML = optionsHtml(BOT_MEMORY_OPTIONS, (rule || BOT_DEFAULT_RULE).memory);
+    replySelect.innerHTML = optionsHtml(BOT_REPLY_OPTIONS, (rule || BOT_DEFAULT_RULE).reply);
+    qqInput.value = qq || "";
+    qqInput.disabled = editing;
+    title.textContent = editing ? `编辑 bot ${qq}` : "添加 bot 账号";
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = "";
+    }
+    dialog.returnValue = "";
+    dialog.showModal();
+    if (!editing) qqInput.focus();
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (dialog.returnValue !== "ok") return;
+        const rawQq = (qqInput.value || "").trim();
+        if (!/^\d{3,12}$/.test(rawQq)) {
+          toast("QQ 号应为 3-12 位数字", "error");
+          return;
+        }
+        const next = { memory: memorySelect.value, reply: replySelect.value };
+        upsertBotmarkRow(rawQq, next, { replace: editing });
+        if (!editing) qqInput.value = "";
+      },
+      { once: true },
+    );
+  }
+
+  function upsertBotmarkRow(qq, rule, { replace = false } = {}) {
+    const editor = $("#botmarks-editor");
+    if (!editor) return;
+    const existing = editor.querySelector(`.botmark-row[data-qq="${qq}"]`);
+    if (existing && !replace) {
+      toast("这个 QQ 已经标记过了，直接编辑那一行就行", "error");
+      return;
+    }
+    const holder = editor.querySelector(".empty");
+    if (holder) holder.remove();
+    const row = existing || document.createElement("div");
+    row.className = "botmark-row";
+    row.dataset.qq = qq;
+    row.dataset.memory = rule.memory;
+    row.dataset.reply = rule.reply;
+    row.innerHTML = botmarkRowHtml(qq, rule);
+    if (!existing) editor.querySelector(".botmark-list").appendChild(row);
+    markDirty();
   }
 
   function fieldByKey(key) {
@@ -1158,8 +1244,9 @@
             const field = fieldByKey(key);
             // 后端还没重启 / 老版本 API 可能没有这个字段，跳过而不是整页报错
             if (!field) return "";
+            const wide = field.kind === "botmarks";
             return `
-          <div class="setting">
+          <div class="setting${wide ? " is-wide" : ""}">
             <div>
               <div class="setting-title">${esc(field.label)}${field.restart ? '<span class="badge warn">需重启</span>' : ""}</div>
               ${field.help ? `<div class="setting-help">${esc(field.help)}</div>` : ""}
@@ -1251,8 +1338,11 @@
     const marks = {};
     for (const row of $$("#botmarks-editor .botmark-row")) {
       const qq = row.dataset.qq || "";
-      const policy = row.querySelector("[data-botmark-policy]")?.value || "";
-      if (qq && policy) marks[qq] = policy;
+      if (!qq) continue;
+      marks[qq] = {
+        memory: row.dataset.memory || BOT_DEFAULT_RULE.memory,
+        reply: row.dataset.reply || BOT_DEFAULT_RULE.reply,
+      };
     }
     values.BOT_ACCOUNTS = marks;
     values.MODELS = collectModels();
@@ -2002,11 +2092,6 @@
         if (form) form.requestSubmit();
         return;
       }
-      if (target.id === "botmark-input" && event.key === "Enter") {
-        event.preventDefault();
-        $('#botmarks-editor [data-action="add-botmark"]')?.click();
-        return;
-      }
       if (target.id === "group-chip-input" && event.key === "Enter") {
         event.preventDefault();
         const value = target.value.trim();
@@ -2037,34 +2122,32 @@
       const action = button.dataset.action;
       if (action === "add-botmark") {
         event.preventDefault();
-        const input = $("#botmark-input");
-        const policy = $("#botmark-policy")?.value || "placeholder";
-        const qq = (input?.value || "").trim();
-        if (!/^\d{3,12}$/.test(qq)) {
-          toast("QQ 号应为 3-12 位数字", "error");
-          return;
-        }
-        if ($(`#botmarks-editor .botmark-row[data-qq="${qq}"]`)) {
-          toast("这个 QQ 已经标记过了", "error");
-          return;
-        }
-        const holder = $("#botmarks-editor .empty");
-        if (holder) holder.remove();
-        const row = document.createElement("div");
-        row.className = "botmark-row";
-        row.dataset.qq = qq;
-        row.innerHTML = `<span class="mono">${esc(qq)}</span>
-          <select data-botmark-policy aria-label="${esc(qq)} 的记忆策略">${botPolicyOptions(policy)}</select>
-          <span class="spacer"></span>
-          <button type="button" class="danger-text" data-action="remove-botmark">删除</button>`;
-        $("#botmarks-editor .botmark-add").before(row);
-        if (input) input.value = "";
-        markDirty();
+        openBotmarkDialog("", { ...BOT_DEFAULT_RULE });
+      } else if (action === "edit-botmark") {
+        event.preventDefault();
+        const row = button.closest(".botmark-row");
+        if (!row) return;
+        openBotmarkDialog(row.dataset.qq || "", {
+          memory: row.dataset.memory || BOT_DEFAULT_RULE.memory,
+          reply: row.dataset.reply || BOT_DEFAULT_RULE.reply,
+        });
       } else if (action === "remove-botmark") {
         event.preventDefault();
         const row = button.closest(".botmark-row");
-        if (row) row.remove();
-        markDirty();
+        if (!row) return;
+        const qq = row.dataset.qq || "";
+        confirmAction(`把 ${qq} 从 bot 列表里去掉？保存后生效。`, {
+          title: "删除 bot 标记",
+          okText: "删除",
+        }).then((ok) => {
+          if (!ok) return;
+          const list = $("#botmarks-editor .botmark-list");
+          row.remove();
+          if (list && !list.querySelector(".botmark-row")) {
+            list.innerHTML = '<div class="empty small">还没有标记任何 bot 账号。</div>';
+          }
+          markDirty();
+        });
       }
     });
     document.addEventListener("click", (event) => {

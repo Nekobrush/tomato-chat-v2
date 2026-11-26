@@ -94,10 +94,61 @@ def format_user_message(
 BOT_PLACEHOLDER = "〔这是机器人消息，内容已省略〕"
 
 
+BOT_MEMORY_POLICIES = ("ignore", "placeholder", "full")
+BOT_REPLY_POLICIES = ("ignore", "mention", "mention_low", "normal")
+
+
+def bot_policy(user_id: int | str) -> dict[str, str]:
+    """返回这个 QQ 号的 bot 策略（未标记时为 full / normal）。
+
+    兼容旧配置：值如果是字符串，按记忆策略处理、回复策略取 normal。
+    """
+    raw = cfg.BOT_ACCOUNTS.get(str(user_id))
+    memory, reply = "full", "normal"
+    if isinstance(raw, str):
+        memory = raw
+    elif isinstance(raw, dict):
+        memory = str(raw.get("memory") or "full")
+        reply = str(raw.get("reply") or "normal")
+    memory = memory.strip().lower()
+    reply = reply.strip().lower()
+    return {
+        "memory": memory if memory in BOT_MEMORY_POLICIES else "full",
+        "reply": reply if reply in BOT_REPLY_POLICIES else "normal",
+    }
+
+
 def bot_memory_policy(user_id: int | str) -> str:
-    """返回这个 QQ 号的记忆策略：ignore / placeholder / full（未标记的就是 full）。"""
-    policy = str(cfg.BOT_ACCOUNTS.get(str(user_id), "") or "").strip().lower()
-    return policy if policy in {"ignore", "placeholder", "full"} else "full"
+    """返回这个 QQ 号的记忆策略：ignore / placeholder / full。"""
+    return bot_policy(user_id)["memory"]
+
+
+def bot_reply_policy(user_id: int | str) -> str:
+    """返回这个 QQ 号的回复策略：ignore / mention / mention_low / normal。"""
+    return bot_policy(user_id)["reply"]
+
+
+def should_reply(
+    policy: str,
+    *,
+    is_tome: bool,
+    roll: float,
+    low_chance: float,
+) -> bool:
+    """按回复策略判断「现在这一条要不要理」。
+
+    - ignore：一律不理
+    - mention：只回 @
+    - mention_low：只回 @，且再掷一次骰子，roll 小于 low_chance 才回
+    - normal：照常（交给调用方的水群概率决定）
+    """
+    if policy == "ignore":
+        return False
+    if policy == "mention":
+        return is_tome
+    if policy == "mention_low":
+        return is_tome and roll < low_chance
+    return True
 
 
 def remember_user(

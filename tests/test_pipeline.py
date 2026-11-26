@@ -389,3 +389,44 @@ def test_now_ms_is_milliseconds() -> None:
     current = pipeline.now_ms()
     assert abs(current - int(time.time() * 1000)) < 2000
 
+
+
+def test_bot_policy_reads_nested_rules(monkeypatch):
+    monkeypatch.setattr(
+        cfg,
+        "BOT_ACCOUNTS",
+        {
+            "3001": {"memory": "ignore", "reply": "ignore"},
+            "3002": {"memory": "placeholder", "reply": "mention"},
+        },
+    )
+
+    assert pipeline.bot_policy("3001") == {"memory": "ignore", "reply": "ignore"}
+    assert pipeline.bot_memory_policy("3002") == "placeholder"
+    assert pipeline.bot_reply_policy("3002") == "mention"
+    assert pipeline.bot_policy("9999") == {"memory": "full", "reply": "normal"}
+
+
+def test_bot_policy_falls_back_on_unknown_values(monkeypatch):
+    monkeypatch.setattr(cfg, "BOT_ACCOUNTS", {"3003": {"memory": "bogus", "reply": "bogus"}})
+
+    assert pipeline.bot_policy("3003") == {"memory": "full", "reply": "normal"}
+
+
+@pytest.mark.parametrize(
+    "policy, is_tome, roll, expected",
+    [
+        ("ignore", True, 0.0, False),
+        ("ignore", False, 0.0, False),
+        ("mention", True, 0.9, True),
+        ("mention", False, 0.0, False),
+        ("mention_low", True, 0.10, True),
+        ("mention_low", True, 0.90, False),
+        ("mention_low", False, 0.00, False),
+        ("normal", False, 0.90, True),
+    ],
+)
+def test_should_reply(policy, is_tome, roll, expected):
+    assert (
+        pipeline.should_reply(policy, is_tome=is_tome, roll=roll, low_chance=0.55) is expected
+    )

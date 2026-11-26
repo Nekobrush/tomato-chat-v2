@@ -100,13 +100,31 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
 
     display_text = text or "[图片]"
 
+    # bot 账号的回复策略：ignore 直接不理；mention / mention_low 只在被 @ 时回
+    is_tome = event.is_tome()
+    reply_policy = pipeline.bot_reply_policy(event.user_id)
+    if reply_policy == "ignore":
+        merge_pending(group_id)
+        return
+
     # 先按事件时间记录，再排队生成：本地生成一次要几秒，晚记录会把时间线压平
     occurred_at = int(event.time) * 1000 if event.time else None
     pipeline.remember_user(group_id, nickname(event), event.user_id, display_text, occurred_at)
 
-    if event.is_tome():
+    if reply_policy in {"mention", "mention_low"} and not is_tome:
+        # 只回应 @ 的 bot：普通发言既不触发生成，也不参与水群
+        merge_pending(group_id)
+        return
+
+    if is_tome:
         # @ 机器人、或者有人回复机器人的消息：图必看
         # 生成期间再 @ 的人不会各排一条：同一人合并、不同人按顺序排队
+        roll = random_float() if reply_policy == "mention_low" else 0.0
+        if not pipeline.should_reply(
+            reply_policy, is_tome=True, roll=roll, low_chance=cfg.BOT_MENTION_LOW_PROBABILITY
+        ):
+            merge_pending(group_id)
+            return
         await enqueue(bot, event, display_text, images=sources)
         return
 
