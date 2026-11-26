@@ -174,10 +174,44 @@ def _model_info() -> dict[str, Any]:
     return info
 
 
+_RECORD_HEAD = re.compile(r"^\[(\d{10,})\]([^\r\n]*)\r?\n?(.*)$", re.S)
+
+
+def _brief_record(record: Any) -> dict[str, Any]:
+    """把一条记忆压成摘要，给群概览的「最近记忆」用。"""
+    at: int | None = None
+    header = ""
+    body = record.content
+    match = _RECORD_HEAD.match(record.content)
+    if match:
+        at = int(match.group(1))
+        header = match.group(2).strip()
+        if header.endswith(":"):
+            header = header[:-1]
+        if ")" in header:  # 合并消息里可能挤了多个「昵称(QQ)」，只留第一个
+            header = header[: header.index(")") + 1]
+        header = header[:28]
+        body = match.group(3)
+    text = " ".join(body.split())
+    # 合并过的消息里可能还带着上一轮的「[时间戳]昵称(QQ):」头，展示时去掉
+    text = re.sub(r"\[\d{10,}\]", "", text)
+    text = re.sub(r"[^\s:]{1,40}\(\d{5,12}\):", "", text)
+    text = " ".join(text.split())
+    return {
+        "role": record.role,
+        "at": at,
+        "header": header,
+        "text": text[:120],
+        "chars": len(record.content),
+    }
+
+
 def _group_payload(group_id: str) -> dict[str, Any]:
     runtime = _runtime()
     pipeline = _pipeline()
     state = runtime.state(group_id)
+    records = pipeline.store.records(group_id)
+    recent = [_brief_record(record) for record in records[-5:]][::-1]
     return {
         "group_id": group_id,
         "name": _group_names().name_for(group_id),
@@ -186,6 +220,10 @@ def _group_payload(group_id: str) -> dict[str, Any]:
         "water_probability": state.water_probability,
         "records": pipeline.store.count(group_id),
         "max_records": pipeline.store.max_record,
+        "tokens": pipeline.store.tokens(group_id),
+        "token_budget": pipeline.memory_budget(),
+        "last_at": recent[0]["at"] if recent else None,
+        "recent": recent,
     }
 
 

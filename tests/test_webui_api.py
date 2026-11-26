@@ -198,6 +198,36 @@ def test_group_names_endpoint(client, sandbox, monkeypatch):
     assert client.put("/api/group-names/abc", json={"name": "x"}).status_code == 400
 
 
+def test_group_overview_briefs_recent_memory(client):
+    """群概览卡片需要的摘要字段：token 预算、最近一条、最近 5 条预览。"""
+    from bot_plugins.ai_chat import pipeline
+
+    group_id = "888888"
+    pipeline.reset_group(group_id)
+    pipeline.remember_user(group_id, "兔子", "10002", "今天也要开心喵")
+    pipeline.remember_user(group_id, "兔子", "10002", "第二条消息")
+
+    client.post("/api/groups", json={"group_id": group_id})
+    try:
+        payload = client.get("/api/status").json()
+        group = next(item for item in payload["groups"] if item["group_id"] == group_id)
+
+        assert group["name"] == ""
+        assert group["records"] == 2
+        assert group["tokens"] > 0
+        assert group["token_budget"] > 0
+        assert isinstance(group["last_at"], int)
+        assert len(group["recent"]) == 2
+        newest = group["recent"][0]
+        assert newest["role"] == "user"
+        assert newest["header"] == "兔子(10002)"
+        assert newest["text"] == "第二条消息"
+        assert newest["at"] == group["last_at"]
+    finally:
+        client.delete(f"/api/groups/{group_id}")
+        pipeline.reset_group(group_id)
+
+
 def test_memory_endpoints(client):
     from bot_plugins.ai_chat import pipeline
 

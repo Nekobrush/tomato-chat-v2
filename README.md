@@ -22,11 +22,13 @@ multimodal image input.
 - **Any model source** — ollama, LM Studio, DeepSeek, OneAPI, or anything speaking the
   OpenAI chat-completions API. Sources are declared in `bot_config.MODELS`; context size,
   concurrency and vision support can be set per source.
-- **Web console** at `http://127.0.0.1:8765/webui/` — live status, per-group switches (each
-  group shows its QQ group **name**, fetched and cached in `data/group_names.json`, and can be
-  renamed from the console), model switching, log viewer, and a prompt editor. The
-  "Models & settings" and "Persona & prompts" tabs paginate by category in the left index
-  (one page at a time) instead of scrolling a single long page.
+- **Web console** at `http://127.0.0.1:8765/webui/` — live status, per-group pages, model
+  switching, log viewer, and a prompt editor. Each group shows its QQ group **name** (fetched
+  and cached in `data/group_names.json`, renameable from the console) and has its own overview:
+  the group card, chat switches, water probability, and a memory block (records, token budget,
+  the five most recent entries, one click to the full memory list). The "Models & settings"
+  and "Persona & prompts" tabs paginate by category in the left index (one page at a time)
+  instead of scrolling a single long page.
 - **Test group chat** — a local chat room that never touches QQ: create as many simulated
   members as you like (custom names, random unique QQ numbers), speak as any of them, and the
   bot answers through the real prompt pipeline, automatically split into several bubbles

@@ -3,7 +3,7 @@
   "use strict";
 
   const WEBUI_TEST = "test-chat";
-  const SORTED_TABS = ["overview", "memory", "chat"];
+  const SORTED_TABS = ["overview", "memory"];
 
   const state = {
     status: null,
@@ -21,9 +21,6 @@
     books: null,
     memory: [],
     memoryGroup: null,
-    chat: [],
-    chatBusy: false,
-    chatImages: [],
     testchat: null,
     testchatMember: null,
     testchatBusy: false,
@@ -242,7 +239,6 @@
       syncSaveBar();
     }
     if (skipPrompts) syncPromptBar();
-    if (state.view === "group" && state.tab === "chat") updateChatHeaderOnly();
   }
 
   function renderSidebar() {
@@ -328,7 +324,7 @@
           ]
         : [
             `<button type="button" data-action="refresh">刷新</button>`,
-            `<button type="button" data-action="open-chat">试聊</button>`,
+            `<button type="button" data-action="goto-testchat">去测试群聊</button>`,
           ];
       if (!test) {
         actions.push(`<button type="button" class="danger-text" data-action="remove-group">移除白名单</button>`);
@@ -380,7 +376,7 @@
     tabs.hidden = false;
     const test = state.groupId === WEBUI_TEST;
     const order = test ? ["chat", "memory"] : SORTED_TABS;
-    const labels = test ? { memory: "记忆", chat: "群聊" } : { overview: "概览", memory: "记忆", chat: "试聊" };
+    const labels = test ? { memory: "记忆", chat: "群聊" } : { overview: "概览", memory: "记忆" };
     tabs.innerHTML = order.map(
       (tab) => `<button type="button" data-tab="${tab}" class="${state.tab === tab ? "active" : ""}">${labels[tab]}</button>`,
     ).join("");
@@ -398,10 +394,9 @@
             $("#memory-body").innerHTML = memoryBody();
           }
         });
-      } else if (state.tab === "chat") {
-        view.innerHTML = state.groupId === WEBUI_TEST ? viewTestChat() : viewChat();
-        if (state.groupId === WEBUI_TEST) renderTestChat();
-        else renderChatMessages();
+      } else if (state.tab === "chat" && state.groupId === WEBUI_TEST) {
+        view.innerHTML = viewTestChat();
+        renderTestChat();
       }
     } else if (state.view === "settings") view.innerHTML = viewSettings();
     else if (state.view === "prompts") view.innerHTML = viewPrompts();
@@ -450,7 +445,6 @@
     renderHeader();
     if (state.view === "settings" || state.view === "prompts") return true; // 纯手动刷新
     if (state.view === "overview" || (state.view === "group" && state.tab === "overview")) return syncView();
-    if (state.view === "group" && state.tab === "chat") updateChatHeaderOnly();
     return true; // 记忆 / 日志 / 关于：内容由手动刷新或各自的定时器负责
   }
 
@@ -604,79 +598,121 @@
       </div>`;
   }
 
+  function agoMs(ms) {
+    const then = Number(ms);
+    if (!Number.isFinite(then) || then <= 0) return "—";
+    return uptime((Date.now() - then) / 1000) + "前";
+  }
+
+  function clockOf(ms) {
+    const then = Number(ms);
+    if (!Number.isFinite(then) || then <= 0) return "";
+    const date = new Date(then);
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
   function viewGroup() {
     const status = state.status;
     const group = currentGroup();
-    const test = state.groupId === WEBUI_TEST;
-    const records = test ? state.memory.length : group?.records || 0;
+    const customName = (group?.name || "").trim();
+    const hasName = Boolean(customName && customName !== state.groupId);
+    const title = hasName ? customName : `群 ${state.groupId || "—"}`;
+    const avatarText = hasName ? customName.slice(0, 1) : "#";
+    const records = group?.records ?? 0;
     const maxRecords = group?.max_records || status.stats.max_memory;
+    const tokens = group?.tokens ?? 0;
+    const budget = group?.token_budget || 0;
+    const recent = group?.recent || [];
+    const memoryPct = maxRecords ? Math.min(100, Math.round((records / maxRecords) * 100)) : 0;
+    const tokenPct = budget ? Math.min(100, Math.round((tokens / budget) * 100)) : 0;
+    const roleLabel = { user: "用户", assistant: "tomato", system: "系统" };
+    const roleKind = { user: "", assistant: "bot", system: "system" };
+    const lastAt = group?.last_at ? `${agoMs(group.last_at)}更新` : "暂无记录";
 
     return `
       <div class="page">
-        <div class="live-block" data-block="vitals">${vitals({
-          ...status,
-          stats: {
-            ...status.stats,
-            group_count: 1,
-            water_enabled: group?.water_enabled ? 1 : 0,
-            record_total: records,
-            max_memory: maxRecords,
-          },
-        })}</div>
         <div class="live-block" data-block="cards">
-        <div class="status-sections">
-          ${
-            test
-              ? `<div class="status-card">
-                  <h3>网页试聊</h3>
-                  <div class="status-row"><span class="label">对话</span><span class="value">用 <span class="badge accent">webui-test</span> 独立记忆，不影响任何群</span></div>
-                  <div class="status-row"><span class="label">记忆</span><span class="value">${num(state.memory.length)} 条</span></div>
-                  <div class="status-row"><span class="label">操作</span><span class="value" style="display:flex;gap:6px;justify-content:flex-end">
-                    <button type="button" data-action="open-chat" style="font-size:12px;padding:3px 9px">开始试聊</button>
-                    <button type="button" data-action="chat-reset" style="font-size:12px;padding:3px 9px">清空记忆</button>
-                  </span></div>
-                </div>`
-              : `<div class="status-card">
-                  <h3>对话设置</h3>
-                  <div class="status-row">
-                    <span class="label">响应消息</span>
-                    <span class="value"><label class="switch"><input type="checkbox" data-action="toggle-enabled" ${group?.enabled ? "checked" : ""}><span></span></label></span>
-                  </div>
-                  <div class="status-row">
-                    <span class="label">自动聊天（水群）</span>
-                    <span class="value"><label class="switch"><input type="checkbox" data-action="toggle-water" ${group?.water_enabled ? "checked" : ""}><span></span></label></span>
-                  </div>
-                  <div class="status-row">
-                    <span class="label">水群概率</span>
-                    <span class="value slider">
-                      <input type="range" min="0" max="1" step="0.01" value="${group?.water_probability ?? 0}" data-action="water-slider">
-                      <output data-water-out>${pct(group?.water_probability)}</output>
-                    </span>
-                  </div>
-                  <div class="status-row">
-                    <span class="label">操作</span>
-                    <span class="value" style="display:flex;gap:6px;justify-content:flex-end">
-                      <button type="button" data-action="clear-memory" style="font-size:12px;padding:3px 9px">清空记忆</button>
-                      <button type="button" class="danger-text" data-action="remove-group" style="font-size:12px;padding:3px 9px">移出白名单</button>
-                    </span>
-                  </div>
-                </div>`
-          }
-          <div class="status-card">
-            <h3>群信息</h3>
-            <div class="status-row"><span class="label">群号</span><span class="value mono">${esc(state.groupId || "—")}</span></div>
-            <div class="status-row"><span class="label">记忆</span><span class="value">${num(records)} / ${num(maxRecords)}</span></div>
-            <div class="status-row"><span class="label">当前模型</span><span class="value mono">${esc(status.model?.model || "未选择")}</span></div>
-            <div class="status-row"><span class="label">表情包</span><span class="value">${num(status.stats.emotion_total)} 张</span></div>
+          <div class="group-head">
+            <div class="group-avatar">${esc(avatarText)}</div>
+            <div class="group-head-main">
+              <div class="group-head-title">
+                <strong>${esc(title)}</strong>
+                ${hasName ? `<span class="mono">${esc(state.groupId || "—")}</span>` : ""}
+              </div>
+              <div class="group-head-meta">
+                ${group?.enabled ? '<span class="status-pill ok">响应中</span>' : '<span class="status-pill">已停止响应</span>'}
+                ${group?.water_enabled ? '<span class="status-pill accent">自动聊天开</span>' : '<span class="status-pill">自动聊天关</span>'}
+                <span class="hint">水群概率 ${pct(group?.water_probability)}</span>
+              </div>
+            </div>
+            <form id="group-rename" class="inline-form">
+              <input id="group-name-input" maxlength="40" value="${esc(group?.name || "")}" placeholder="群名备注">
+              <button type="submit">改名</button>
+            </form>
           </div>
-          <div class="status-card">
-            <h3>情绪分布</h3>
-            <div class="status-row"><span class="label">已有表情</span><span class="value stat-chips">${Object.entries(status.emotions?.counts || {})
-              .slice(0, 8)
-              .map(([name, count]) => `<span>${esc(name)} ${num(count)}</span>`)
-              .join("")}</span></div>
+
+          <div class="status-sections">
+            <div class="status-card">
+              <h3>对话设置</h3>
+              <div class="status-row">
+                <span class="label">响应消息</span>
+                <span class="value"><label class="switch"><input type="checkbox" data-action="toggle-enabled" ${group?.enabled ? "checked" : ""}><span></span></label></span>
+              </div>
+              <div class="status-row">
+                <span class="label">自动聊天（水群）</span>
+                <span class="value"><label class="switch"><input type="checkbox" data-action="toggle-water" ${group?.water_enabled ? "checked" : ""}><span></span></label></span>
+              </div>
+              <div class="status-row">
+                <span class="label">水群概率</span>
+                <span class="value slider">
+                  <input type="range" min="0" max="1" step="0.01" value="${group?.water_probability ?? 0}" data-action="water-slider">
+                  <output data-water-out>${pct(group?.water_probability)}</output>
+                </span>
+              </div>
+              <div class="status-row">
+                <span class="label">操作</span>
+                <span class="value" style="display:flex;gap:6px;justify-content:flex-end">
+                  <button type="button" data-action="clear-memory" style="font-size:12px;padding:3px 9px">清空记忆</button>
+                  <button type="button" class="danger-text" data-action="remove-group" style="font-size:12px;padding:3px 9px">移出白名单</button>
+                </span>
+              </div>
+            </div>
+
+            <div class="status-card">
+              <h3>记忆 <span class="hint">${esc(lastAt)}</span></h3>
+              <div class="meter" title="条数占用 ${memoryPct}%"><span style="width:${memoryPct}%"></span></div>
+              <div class="status-row"><span class="label">条数</span><span class="value">${num(records)} / ${num(maxRecords)}</span></div>
+              <div class="status-row"><span class="label">预估占用</span><span class="value">${num(tokens)} / ${num(budget)} token</span></div>
+              <div class="meter soft" title="token 预算 ${tokenPct}%"><span style="width:${tokenPct}%"></span></div>
+              <div class="recent-list">
+                ${
+                  recent.length
+                    ? recent
+                        .map(
+                          (item) => `<div class="recent-item ${roleKind[item.role] || ""}">
+                    <span class="recent-role">${esc(item.header || roleLabel[item.role] || item.role)}</span>
+                    <span class="recent-text">${esc(item.text || "（空）")}</span>
+                    <span class="recent-at">${clockOf(item.at)}</span>
+                  </div>`,
+                        )
+                        .join("")
+                    : '<div class="empty small">还没有记忆。群里聊一句，或去测试群聊演练一下。</div>'
+                }
+              </div>
+              <div class="recent-foot">
+                <button type="button" data-tab="memory" class="link">查看全部记忆 →</button>
+              </div>
+            </div>
+
+            <div class="status-card">
+              <h3>情绪分布</h3>
+              <div class="status-row"><span class="label">已有表情</span><span class="value stat-chips">${Object.entries(status.emotions?.counts || {})
+                .slice(0, 8)
+                .map(([emotion, count]) => `<span>${esc(emotion)} ${num(count)}</span>`)
+                .join("")}</span></div>
+            </div>
           </div>
-        </div>
         </div>
         <div class="live-block" data-block="emotion-grid">${emotionGrid(status)}</div>
       </div>`;
@@ -729,251 +765,6 @@
     } catch (err) {
       toast(err.message, "error");
       return false;
-    }
-  }
-
-  /* -------------------------------------------------------- 视图：试聊 */
-
-  function viewChat() {
-    const status = state.status;
-    return `
-      <div class="chat-layout">
-        <div class="chat-column" id="chat-drop">
-          <div id="chat-scroll" class="chat" role="log" aria-live="polite"></div>
-          <div id="chat-drop-hint" class="chat-drop-hint"><span>松开就加到这条消息里</span></div>
-          <form id="composer" class="composer" autocomplete="off">
-            <div id="chat-attachments" class="attachment-list"></div>
-            <textarea id="chat-text" rows="2" maxlength="500" placeholder="和 tomato 说点什么…（Enter 发送，Shift+Enter 换行，图片可直接拖进来）" aria-label="试聊内容"></textarea>
-            <div class="composer-bottom">
-              <span class="hint">试聊用独立记忆，不会发到 QQ，也不会影响群聊上下文。图片可以拖进来或粘贴。</span>
-              <span class="composer-actions">
-                <button type="button" class="ghost" data-action="chat-pick-image">加图片</button>
-                <button class="primary" type="submit">发送</button>
-              </span>
-            </div>
-            <input id="chat-file" type="file" accept="image/*" multiple hidden>
-            <div id="chat-result" class="composer-result"></div>
-          </form>
-        </div>
-        <aside class="inspector">
-          <h3>本轮信息</h3>
-          <div class="status-row"><span class="label">模型</span><span class="value mono">${esc(status.model?.model || "—")}</span></div>
-          <div class="status-row"><span class="label">模型源</span><span class="value">${esc(status.model?.label || "—")}</span></div>
-          <div class="status-row"><span class="label">看图</span><span class="value">${status.model?.vision ? '<span class="badge ok">支持</span>' : '<span class="badge">不支持</span>'}</span></div>
-          <div class="status-row"><span class="label">记忆</span><span class="value">${num(state.memory.length)} 条</span></div>
-          <h3 style="margin-top:18px">最近的情绪</h3>
-          <div id="chat-tags" class="msg-tags"><span class="hint">还没有回复</span></div>
-          <div style="margin-top:18px;display:flex;flex-direction:column;gap:8px">
-            <button type="button" data-action="chat-reset">清空试聊记忆</button>
-            <button type="button" data-action="reload-memory">刷新记忆</button>
-          </div>
-          <p class="hint" style="margin-top:16px">如果模型是推理模型（Qwen3 / DeepSeek-R1），记得在设置里给模型源加 <code>extra_body: {"reasoning_effort": "none"}</code>，不然它会先把 token 花在思考上。</p>
-        </aside>
-      </div>`;
-  }
-
-  function imageLimitBytes() {
-    const value = Number(state.config?.VISION_MAX_BYTES);
-    return Number.isFinite(value) && value > 0 ? value : 4 * 1024 * 1024;
-  }
-
-  function imageLimitCount() {
-    const value = Number(state.config?.VISION_MAX_IMAGES);
-    return Number.isFinite(value) && value > 0 ? value : 3;
-  }
-
-  function readImageFile(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("读取图片失败"));
-      reader.onload = () => {
-        const dataUrl = String(reader.result || "");
-        const comma = dataUrl.indexOf(",");
-        if (comma < 0) {
-          reject(new Error("读取图片失败"));
-          return;
-        }
-        resolve({
-          dataUrl,
-          base64: dataUrl.slice(comma + 1),
-          mime: (file.type || "image/png").toLowerCase(),
-          name: file.name || "image",
-        });
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function addChatFiles(fileList) {
-    const files = Array.from(fileList || []).filter((file) => file && String(file.type || "").startsWith("image/"));
-    if (!files.length) return;
-    const limit = imageLimitBytes();
-    const max = imageLimitCount();
-    for (const file of files) {
-      if (state.chatImages.length >= max) {
-        toast(`一条消息最多 ${max} 张图`, "error");
-        break;
-      }
-      if (file.size > limit) {
-        toast(`${file.name || "图片"} 太大（上限 ${Math.round(limit / 1024 / 1024)} MB）`, "error");
-        continue;
-      }
-      try {
-        state.chatImages.push(await readImageFile(file));
-      } catch (err) {
-        toast(err.message || "图片读取失败", "error");
-      }
-    }
-    renderChatAttachments();
-  }
-
-  // 页面内的图片（聊天记录里的气泡图、表情包）拖进输入框时也能当附件用
-  function addChatDataUrl(dataUrl) {
-    const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(String(dataUrl || "").trim());
-    if (!match) return false;
-    const mime = match[1].toLowerCase();
-    const base64 = match[2];
-    const max = imageLimitCount();
-    if (state.chatImages.length >= max) {
-      toast(`一条消息最多 ${max} 张图`, "error");
-      return true;
-    }
-    if (estimateBase64Bytes(base64) > imageLimitBytes()) {
-      toast(`图片太大（上限 ${Math.round(imageLimitBytes() / 1024 / 1024)} MB）`, "error");
-      return true;
-    }
-    state.chatImages.push({ dataUrl: `data:${mime};base64,${base64}`, base64, mime, name: "图片" });
-    renderChatAttachments();
-    return true;
-  }
-
-  function estimateBase64Bytes(base64) {
-    const clean = String(base64 || "").replace(/\s+/g, "");
-    return Math.floor((clean.length * 3) / 4) - (clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0);
-  }
-
-  function renderChatAttachments() {
-    const box = $("#chat-attachments");
-    if (!box) return;
-    if (!state.chatImages.length) {
-      box.hidden = true;
-      box.innerHTML = "";
-      return;
-    }
-    box.hidden = false;
-    box.innerHTML = state.chatImages
-      .map(
-        (image, index) => `
-        <figure class="attachment">
-          <img src="${image.dataUrl}" alt="${esc(image.name || "图片")}">
-          <button type="button" class="attachment-remove" data-action="chat-remove-image" data-index="${index}" aria-label="移除图片">×</button>
-        </figure>`,
-      )
-      .join("");
-  }
-
-  function chatMessage(role, text, extra = {}) {
-    const sent = role === "user";
-    const images = (extra.images || [])
-      .map((image) => `<img class="msg-image" src="${image.dataUrl}" alt="附图">`)
-      .join("");
-    return `
-      <div class="msg ${sent ? "sent" : "bot"}">
-        <span class="avatar">${sent ? "我" : "🍅"}</span>
-        <div class="msg-body">
-          <div class="msg-head"><strong>${sent ? "你" : "tomato"}</strong><span>${extra.time || ""}</span></div>
-          ${images ? `<div class="msg-images">${images}</div>` : ""}
-          <div class="bubble">${esc(text)}</div>
-          ${extra.tags ? `<div class="msg-tags">${extra.tags}</div>` : ""}
-        </div>
-      </div>`;
-  }
-
-  function renderChatMessages() {
-    const box = $("#chat-scroll");
-    if (!box) return;
-    if (!state.chat.length) {
-      box.innerHTML = `<div class="empty"><strong>开始试聊</strong>这里不经过 QQ 框架，直接用当前模型生成回复。<br>说一句「你好呀」试试。</div>`;
-    } else {
-      box.innerHTML = state.chat
-        .map((message) =>
-          chatMessage(message.role, message.text, {
-            time: message.time || "",
-            images: message.images || [],
-            tags: (message.emotions || []).map((emotion) => `<span class="badge accent">${esc(emotion)}</span>`).join("") +
-              (message.image ? `<span class="badge">附带表情包</span>` : ""),
-          }),
-        )
-        .join("");
-    }
-    renderChatTags();
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function renderChatTags() {
-    const box = $("#chat-tags");
-    if (!box) return;
-    const last = [...state.chat].reverse().find((message) => message.role === "bot");
-    const emotions = last?.emotions || [];
-    box.innerHTML = emotions.length
-      ? emotions.map((emotion) => `<span class="badge accent">${esc(emotion)}</span>`).join("")
-      : `<span class="hint">还没有回复</span>`;
-  }
-
-  function updateChatHeaderOnly() {
-    // 追聊时只保证输入框不会因为整页重绘而丢焦点
-    const input = $("#chat-text");
-    if (input) input.focus({ preventScroll: true });
-  }
-
-  async function loadChatHistory() {
-    try {
-      const data = await api(`/groups/${WEBUI_TEST}/memory`);
-      state.memory = data.records || [];
-      state.memoryGroup = WEBUI_TEST;
-      state.chat = state.memory
-        .filter((record) => record.role === "user" || record.role === "assistant")
-        .map((record) => ({ role: record.role === "assistant" ? "bot" : "user", text: record.content.replace(/\s*--\*[^*]+\*--\s*/g, "").trim() }));
-    } catch {
-      state.chat = [];
-    }
-  }
-
-  async function sendChat(text) {
-    if (state.chatBusy) return;
-    const images = state.chatImages.slice();
-    if (!text && !images.length) return;
-    state.chatBusy = true;
-    const now = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-    state.chat.push({ role: "user", text: text || "[图片]", time: now, images });
-    state.chatImages = [];
-    renderChatAttachments();
-    renderChatMessages();
-    const result = $("#chat-result");
-    if (result) {
-      result.textContent = "tomato 正在想…";
-      result.classList.remove("error");
-    }
-    try {
-      const data = await api("/chat", {
-        method: "POST",
-        body: JSON.stringify({ text, images: images.map(({ base64, mime }) => ({ base64, mime })) }),
-      });
-      state.chat.push({ role: "bot", text: data.reply, emotions: data.emotions || [], image: data.has_image });
-      if (result) result.textContent = "";
-      await loadStatus();
-      await loadMemory(WEBUI_TEST);
-    } catch (err) {
-      state.chat.push({ role: "bot", text: `（出错了：${err.message}）` });
-      if (result) {
-        result.textContent = err.message;
-        result.classList.add("error");
-      }
-    } finally {
-      state.chatBusy = false;
-      renderChatMessages();
-      const input = $("#chat-text");
-      if (input) input.focus();
     }
   }
 
@@ -1950,6 +1741,21 @@
     }
   }
 
+  async function renameGroup(name) {
+    const groupId = state.groupId;
+    if (!groupId) return;
+    try {
+      await api(`/group-names/${encodeURIComponent(groupId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name }),
+      });
+      toast(name ? `群名已改为「${name}」` : "已清空群名备注", "ok");
+      await loadStatus();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
   async function clearMemory(groupId) {
     if (!(await confirmAction(`确定清空群 ${groupId} 的记忆吗？这会把上下文一起丢掉。`, { okText: "清空" }))) return;
     try {
@@ -1957,23 +1763,8 @@
       toast(`已清空 ${num(data.removed)} 条记忆`, "ok");
       state.memory = [];
       state.memoryGroup = groupId;
-      if (state.view === "group" && state.tab === "chat") state.chat = [];
       await loadStatus();
       if (state.view === "group" && state.tab === "memory") render();
-    } catch (err) {
-      toast(err.message, "error");
-    }
-  }
-
-  async function resetChat() {
-    if (!(await confirmAction("清空网页试聊的记忆和对话框？", { okText: "清空" }))) return;
-    try {
-      await api("/chat/reset", { method: "POST" });
-      state.chat = [];
-      state.memory = [];
-      toast("试聊记忆已清空", "ok");
-      renderChatMessages();
-      await loadStatus();
     } catch (err) {
       toast(err.message, "error");
     }
@@ -2066,9 +1857,8 @@
         state.tab = tabButton.dataset.tab;
         render();
         renderView();
-        if (state.tab === "chat") {
-          if (state.groupId === WEBUI_TEST) loadTestChat().then(() => renderTestChat());
-          else loadChatHistory().then(() => renderChatMessages());
+        if (state.tab === "chat" && state.groupId === WEBUI_TEST) {
+          loadTestChat().then(() => renderTestChat());
         }
         return;
       }
@@ -2117,97 +1907,12 @@
         if (file) importCardFile(file);
         return;
       }
-      if (target.id === "chat-file") {
-        addChatFiles(target.files);
-        target.value = "";
-        return;
-      }
       if (target.matches('[data-action="water-slider"]')) {
         // 松手才提交，拖动过程中只更新显示
         patchGroup(state.groupId, { water_probability: Number(target.value) });
         return;
       }
       if (target.matches("[data-key]") || target.closest("#models-editor")) markDirty();
-    });
-
-    // 拖放 / 粘贴图片：只在试聊视图生效，挂在 window 捕获阶段，
-    // 这样从资源管理器拖文件进来不会触发浏览器「打开图片」的默认行为。
-    // 注意：试聊是 group 视图下的 chat 标签，不是 view === "chat"。
-    const inChatView = () => state.view === "group" && state.tab === "chat";
-    const chatZone = () => (inChatView() ? $("#chat-drop") : null);
-    const dragPayload = (dataTransfer) => {
-      const files = dataTransfer?.files ? Array.from(dataTransfer.files) : [];
-      if (files.length) return { files, dataUrl: "" };
-      const custom = dataTransfer?.getData("text/x-tomato-image") || "";
-      if (custom) return { files: [], dataUrl: custom };
-      for (const type of ["text/uri-list", "text/plain"]) {
-        const value = (dataTransfer?.getData(type) || "").trim();
-        if (/^data:image\//i.test(value)) return { files: [], dataUrl: value };
-      }
-      return { files: [], dataUrl: "" };
-    };
-
-    window.addEventListener(
-      "dragover",
-      (event) => {
-        const zone = chatZone();
-        if (!zone) return;
-        const { files, dataUrl } = dragPayload(event.dataTransfer);
-        if (!files.length && !dataUrl && !zone.contains(event.target)) return;
-        event.preventDefault();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-        zone.classList.add("dragging");
-      },
-      true,
-    );
-
-    window.addEventListener(
-      "dragleave",
-      (event) => {
-        const zone = chatZone();
-        if (!zone) return;
-        if (!zone.contains(event.relatedTarget)) zone.classList.remove("dragging");
-      },
-      true,
-    );
-
-    window.addEventListener(
-      "drop",
-      (event) => {
-        const zone = chatZone();
-        if (!zone) return;
-        const { files, dataUrl } = dragPayload(event.dataTransfer);
-        if (!files.length && !dataUrl && !zone.contains(event.target)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        zone.classList.remove("dragging");
-        if (files.length) {
-          addChatFiles(files);
-        } else if (dataUrl) {
-          addChatDataUrl(dataUrl);
-        }
-      },
-      true,
-    );
-
-    // 页面里的图片默认是不可拖的链接/文本，标记一下让 drop 能识别
-    document.addEventListener("dragstart", (event) => {
-      const img = event.target instanceof HTMLImageElement ? event.target : event.target?.querySelector?.("img");
-      if (!img || !/^data:image\//i.test(img.src || "")) return;
-      try {
-        event.dataTransfer?.setData("text/x-tomato-image", img.src);
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
-      } catch {
-        /* 某些浏览器不让写自定义类型，忽略即可 */
-      }
-    });
-
-    document.addEventListener("paste", (event) => {
-      if (!inChatView()) return;
-      const files = Array.from(event.clipboardData?.files || []);
-      if (!files.length) return;
-      event.preventDefault();
-      addChatFiles(files);
     });
 
     // 顶栏的「自动刷新」勾选框：事件挂在顶层容器上，重绘内部节点不会丢监听
@@ -2220,12 +1925,6 @@
       if (target.id === "testchat-text" && event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         const form = $("#test-composer");
-        if (form) form.requestSubmit();
-        return;
-      }
-      if (target.id === "chat-text" && event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        const form = $("#composer");
         if (form) form.requestSubmit();
         return;
       }
@@ -2270,13 +1969,12 @@
         addTestChatMember(value);
         return;
       }
-      if (event.target.id !== "composer") return;
-      event.preventDefault();
-      const input = $("#chat-text");
-      const text = input.value.trim();
-      if (!text && !state.chatImages.length) return;
-      input.value = "";
-      sendChat(text);
+      if (form.id === "group-rename") {
+        event.preventDefault();
+        const input = $("#group-name-input");
+        renameGroup(input ? input.value.trim() : "");
+        return;
+      }
     });
   }
 
@@ -2302,7 +2000,7 @@
       case "open-settings":
         selectView("settings");
         break;
-      case "open-chat":
+      case "goto-testchat":
         openGroup(WEBUI_TEST, "chat");
         break;
       case "testchat-remove-member":
@@ -2411,20 +2109,6 @@
         if (image) image.src = `/api/emotions/${encodeURIComponent(element.dataset.emotion)}?t=${Date.now()}`;
         break;
       }
-      case "chat-reset":
-        resetChat();
-        break;
-      case "chat-pick-image":
-        $("#chat-file")?.click();
-        break;
-      case "chat-remove-image": {
-        const index = Number(element.dataset.index);
-        if (Number.isInteger(index)) {
-          state.chatImages.splice(index, 1);
-          renderChatAttachments();
-        }
-        break;
-      }
       case "about": {
         const about = $("#about-dialog");
         $("#about-version").textContent = `v${state.status?.version || "2.0.0"}`;
@@ -2460,8 +2144,8 @@
     });
     bindEvents();
     const ok = await loadStatus();
-    if (ok && state.view === "group" && state.tab === "chat") {
-      await loadChatHistory();
+    if (ok && state.view === "group" && state.tab === "chat" && state.groupId === WEBUI_TEST) {
+      await loadTestChat();
       render();
     }
     startPolling();
