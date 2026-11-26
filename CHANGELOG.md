@@ -27,6 +27,7 @@
 
 ### 工程化
 
+- 新增 `AGENTS.md`：给多 agent / 多人并行开发的协作契约（文件所有权、共享热点文件串行、任务卡模板、交接检查、已知的坑与禁止清单），`CONTRIBUTING.md` 顶部加了指引。
 - 记忆 token 估算、按源并发与上下文、视觉能力服务端探测（LM Studio `/api/v0/models` 的 `type=vlm`、ollama `/api/show` 的 `capabilities`）。
 - 连发合并等待与待办过期时间可在网页里调；测试用 fixture 生成群号/机器人 QQ，不再写死。
 - 测试 227 → 258。

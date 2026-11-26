@@ -3,6 +3,11 @@
 Thanks for taking a look. This is a small project, so keep changes focused and explain the
 reason in the pull request.
 
+> Working with AI agents (or several people in parallel)? Read [`AGENTS.md`](AGENTS.md) first:
+> it maps file ownership, the hot files that must be edited by one writer at a time, the
+> hand-off checklist, and the traps (mixed line endings, single leading `system` message,
+> no-store static assets) that have burned previous contributors.
+
 ## Development setup
 
 ```bash
