@@ -386,10 +386,23 @@ def _hard_split(text: str, limit: int) -> list[str]:
     return pieces
 
 
-def split_reply(text: str) -> list[str]:
-    """按配置把一条回复切成多条气泡（留空 / 0 表示不切）。"""
+FALLBACK_SPLIT_PATTERN = r"(?<=[。！？!?…])"
+FALLBACK_SPLIT_CHARS = 60
+
+
+def split_reply(text: str, *, fallback: bool = False) -> list[str]:
+    """按配置把一条回复切成多条气泡（留空 / 0 表示不切）。
+
+    fallback=True 时，配置没写分条规则就用内置的句子边界与 60 字上限，
+    给测试群聊这类「不想看一整段」的场景用；真实群聊仍按用户配置。
+    """
     chunks = [text]
     pattern = (cfg.SPLIT_PATTERN or "").strip()
+    limit = int(cfg.SPLIT_MAX_CHARS or 0)
+    if fallback and not pattern and limit <= 0:
+        pattern = FALLBACK_SPLIT_PATTERN
+        limit = FALLBACK_SPLIT_CHARS
+
     if pattern:
         try:
             compiled = re.compile(pattern)
@@ -398,7 +411,6 @@ def split_reply(text: str) -> list[str]:
         else:
             chunks = [piece for chunk in chunks for piece in compiled.split(chunk)]
 
-    limit = int(cfg.SPLIT_MAX_CHARS or 0)
     if limit > 0:
         chunks = [piece for chunk in chunks for piece in _hard_split(chunk, limit)]
 
@@ -417,9 +429,15 @@ def split_delay(previous_text: str) -> float:
     return max(0.0, delay)
 
 
-def compose_messages(text: str, emotions: list[str], reply_id: int | None) -> list[Message]:
+def compose_messages(
+    text: str,
+    emotions: list[str],
+    reply_id: int | None,
+    *,
+    split_fallback: bool = False,
+) -> list[Message]:
     """把回复组装成一条或多条消息；分条时第一段带引用和配图。"""
-    chunks = split_reply(text or prompts.EMPTY_REPLY)
+    chunks = split_reply(text or prompts.EMPTY_REPLY, fallback=split_fallback)
     if not chunks:
         chunks = [prompts.EMPTY_REPLY]
 
@@ -458,6 +476,7 @@ async def generate_reply(
     focus: str | None = None,
     note: str | None = None,
     images: list[dict[str, str]] | None = None,
+    split_fallback: bool = False,
 ) -> list[Message]:
     """调用模型并返回可直接发送的消息列表。调用方必须持有该群的锁。"""
     messages = build_messages(group_id, bot_id, focus=focus, note=note, images=images)
@@ -483,4 +502,4 @@ async def generate_reply(
     if tips:
         store.append(group_id, "system", "\n".join(tips), mark=TIP_MARK)
 
-    return compose_messages(cleaned, emotions, reply_id)
+    return compose_messages(cleaned, emotions, reply_id, split_fallback=split_fallback)

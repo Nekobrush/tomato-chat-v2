@@ -22,10 +22,16 @@ multimodal image input.
 - **Any model source** — ollama, LM Studio, DeepSeek, OneAPI, or anything speaking the
   OpenAI chat-completions API. Sources are declared in `bot_config.MODELS`; context size,
   concurrency and vision support can be set per source.
-- **Web console** at `http://127.0.0.1:8765/webui/` — live status, per-group switches,
-  model switching, log viewer, test chat (drag & drop images), and a prompt editor. The
+- **Web console** at `http://127.0.0.1:8765/webui/` — live status, per-group switches (each
+  group shows its QQ group **name**, fetched and cached in `data/group_names.json`, and can be
+  renamed from the console), model switching, log viewer, and a prompt editor. The
   "Models & settings" and "Persona & prompts" tabs paginate by category in the left index
   (one page at a time) instead of scrolling a single long page.
+- **Test group chat** — a local chat room that never touches QQ: create as many simulated
+  members as you like (custom names, random unique QQ numbers), speak as any of them, and the
+  bot answers through the real prompt pipeline, automatically split into several bubbles
+  (sentence boundaries + 60-character cap when you have no split rule configured), so long
+  replies never come back as one wall of text.
 - **Editable persona** — the persona is split into three layers (stable prefix, speaking
   style, character sheet) plus few-shot examples, correction tips, fallback copy and scene
   notes; all of it lives in `webui_prompts.json` and can be edited in the browser. Nothing
@@ -100,7 +106,7 @@ ONEBOT_WS_URLS=["ws://127.0.0.1:3001"]
 
 Only one direction is needed. Set `ONEBOT_ACCESS_TOKEN` on both sides if your framework uses
 a token. Add the target group numbers to `ALLOW_GROUPS` (or via the console) — it is a strict
-allow-list and the bot replies to nothing when it is empty.
+allow-list, ships empty, and the bot replies to nothing until you add a group.
 
 ## Configuration
 

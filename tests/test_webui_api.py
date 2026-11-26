@@ -158,6 +158,46 @@ def test_group_crud(client):
     assert client.post("/api/groups", json={"group_id": "abc"}).status_code == 400
 
 
+def test_testchat_members_and_rename(client, sandbox, monkeypatch):
+    from bot_plugins.ai_chat import testchat
+
+    monkeypatch.setattr(testchat, "STORE", sandbox / "testchat.json")
+
+    first = client.get("/api/testchat")
+    assert first.status_code == 200
+    payload = first.json()
+    assert payload["group_id"] == testchat.GROUP_ID
+    assert len(payload["members"]) == 1
+
+    added = client.post("/api/testchat/members", json={"name": "烧饼"}).json()
+    assert [item["name"] for item in added["members"]] == ["番茄", "烧饼"]
+    user_ids = {item["user_id"] for item in added["members"]}
+    assert len(user_ids) == 2, "QQ 号要互不重复"
+
+    removed = client.delete(f"/api/testchat/members/{added['member']['user_id']}")
+    assert removed.status_code == 200
+    assert [item["name"] for item in removed.json()["members"]] == ["番茄"]
+    assert client.delete(f"/api/testchat/members/{added['member']['user_id']}").status_code == 404
+
+    renamed = client.post("/api/testchat", json={"name": "深夜食堂"}).json()
+    assert renamed["name"] == "深夜食堂"
+    assert client.post("/api/testchat/members", json={"name": "  "}).status_code == 400
+
+
+def test_group_names_endpoint(client, sandbox, monkeypatch):
+    from webui import group_names
+
+    monkeypatch.setattr(group_names, "STORE", sandbox / "group_names.json")
+    group_names.rename("123456", "测试群")
+    payload = client.get("/api/group-names").json()
+    assert payload["names"]["123456"] == "测试群"
+
+    patched = client.put("/api/group-names/123456", json={"name": "改过的群名"})
+    assert patched.status_code == 200
+    assert patched.json()["name"] == "改过的群名"
+    assert client.put("/api/group-names/abc", json={"name": "x"}).status_code == 400
+
+
 def test_memory_endpoints(client):
     from bot_plugins.ai_chat import pipeline
 

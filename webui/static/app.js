@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const WEBUI_TEST = "webui-test";
+  const WEBUI_TEST = "test-chat";
   const SORTED_TABS = ["overview", "memory", "chat"];
 
   const state = {
@@ -24,6 +24,9 @@
     chat: [],
     chatBusy: false,
     chatImages: [],
+    testchat: null,
+    testchatMember: null,
+    testchatBusy: false,
     dragDepth: 0,
     logs: [],
     logAuto: true,
@@ -206,7 +209,16 @@
   function currentGroup() {
     if (!state.status) return null;
     if (state.groupId === WEBUI_TEST) {
-      return { group_id: WEBUI_TEST, enabled: true, water_enabled: false, water_probability: 0, records: state.memory.length, max_records: 12 };
+      const data = state.testchat;
+      return {
+        group_id: WEBUI_TEST,
+        name: data?.name || "测试群聊",
+        enabled: true,
+        water_enabled: false,
+        water_probability: 0,
+        records: (data?.messages || []).length,
+        max_records: data?.max_messages || 200,
+      };
     }
     return (state.status.groups || []).find((g) => g.group_id === state.groupId) || null;
   }
@@ -242,10 +254,10 @@
     const entries = [];
     entries.push(`
       <button type="button" class="group ${state.groupId === WEBUI_TEST && state.view === "group" ? "active" : ""}" data-group="${WEBUI_TEST}">
-        <span class="group-avatar">💬</span>
+        <span class="group-avatar">🧪</span>
         <span>
-          <span class="group-name">网页试聊</span>
-          <span class="group-sub">不经过 QQ 的本地对话</span>
+          <span class="group-name">测试群聊</span>
+          <span class="group-sub">可模拟多个群员，不经过 QQ</span>
         </span>
       </button>`);
 
@@ -294,19 +306,30 @@
     } else if (state.view === "group") {
       const group = currentGroup();
       const test = state.groupId === WEBUI_TEST;
-      title = test ? "网页试聊" : `群 ${state.groupId}`;
+      title = test ? state.testchat?.name || "测试群聊" : group?.name || `群 ${state.groupId}`;
       meta = test
-        ? [`<span class="status-pill ok">本地对话</span>`, `<span>模型 ${esc(model?.model || "—")}</span>`]
+        ? [
+            `<span class="status-pill ok">本地模拟</span>`,
+            `<span>${num((state.testchat?.members || []).length)} 个成员</span>`,
+            `<span>${num((state.testchat?.messages || []).length)} 条消息</span>`,
+            `<span class="mono">${esc(model?.model || "—")}</span>`,
+          ]
         : [
             group?.enabled ? `<span class="status-pill ok">响应消息</span>` : `<span class="status-pill warn">不响应</span>`,
             group?.water_enabled ? `<span class="status-pill ok">自动聊天</span>` : `<span class="status-pill">自动聊天关闭</span>`,
             `<span>记忆 ${num(group?.records)}/${num(group?.max_records)}</span>`,
             `<span>水群 ${pct(group?.water_probability)}</span>`,
+            group?.name ? `<span>${esc(group.name)}</span>` : "",
           ];
-      actions = [
-        `<button type="button" data-action="refresh">刷新</button>`,
-        `<button type="button" data-action="open-chat">试聊</button>`,
-      ];
+      actions = test
+        ? [
+            `<button type="button" data-action="refresh">刷新</button>`,
+            `<button type="button" data-action="testchat-reset">重置群聊</button>`,
+          ]
+        : [
+            `<button type="button" data-action="refresh">刷新</button>`,
+            `<button type="button" data-action="open-chat">试聊</button>`,
+          ];
       if (!test) {
         actions.push(`<button type="button" class="danger-text" data-action="remove-group">移除白名单</button>`);
       }
@@ -355,8 +378,10 @@
       return;
     }
     tabs.hidden = false;
-    const labels = { overview: "概览", memory: "记忆", chat: "试聊" };
-    tabs.innerHTML = SORTED_TABS.map(
+    const test = state.groupId === WEBUI_TEST;
+    const order = test ? ["chat", "memory"] : SORTED_TABS;
+    const labels = test ? { memory: "记忆", chat: "群聊" } : { overview: "概览", memory: "记忆", chat: "试聊" };
+    tabs.innerHTML = order.map(
       (tab) => `<button type="button" data-tab="${tab}" class="${state.tab === tab ? "active" : ""}">${labels[tab]}</button>`,
     ).join("");
   }
@@ -374,8 +399,9 @@
           }
         });
       } else if (state.tab === "chat") {
-        view.innerHTML = viewChat();
-        renderChatMessages();
+        view.innerHTML = state.groupId === WEBUI_TEST ? viewTestChat() : viewChat();
+        if (state.groupId === WEBUI_TEST) renderTestChat();
+        else renderChatMessages();
       }
     } else if (state.view === "settings") view.innerHTML = viewSettings();
     else if (state.view === "prompts") view.innerHTML = viewPrompts();
@@ -948,6 +974,212 @@
       renderChatMessages();
       const input = $("#chat-text");
       if (input) input.focus();
+    }
+  }
+
+  /* ------------------------------------------------------ 视图：测试群聊 */
+
+  function testchatMembers() {
+    return (state.testchat?.members || []).slice();
+  }
+
+  function currentMember() {
+    const members = testchatMembers();
+    return members.find((item) => item.user_id === state.testchatMember) || members[0] || null;
+  }
+
+  function testchatMemberList() {
+    const members = testchatMembers();
+    if (!members.length) return `<p class="hint">还没有成员，先在下面加一个。</p>`;
+    return members
+      .map(
+        (member) => `
+        <div class="member-row">
+          <span class="avatar">${esc(String(member.name || "?").slice(0, 1))}</span>
+          <span class="member-info">
+            <strong>${esc(member.name)}</strong>
+            <span class="mono hint">${member.user_id}</span>
+          </span>
+          <button type="button" class="ghost danger-text" data-action="testchat-remove-member" data-user-id="${member.user_id}">删除</button>
+        </div>`,
+      )
+      .join("");
+  }
+
+  function viewTestChat() {
+    const data = state.testchat || { name: "测试群聊", members: [], messages: [] };
+    const member = currentMember();
+    const options = (data.members || [])
+      .map(
+        (item) =>
+          `<option value="${item.user_id}" ${member && item.user_id === member.user_id ? "selected" : ""}>${esc(item.name)}（${item.user_id}）</option>`,
+      )
+      .join("");
+    return `
+      <div class="chat-layout">
+        <div class="chat-column">
+          <div id="testchat-scroll" class="chat" role="log" aria-live="polite"></div>
+          <form id="test-composer" class="composer" autocomplete="off">
+            <div class="composer-bottom" style="margin-bottom:8px">
+              <span class="hint">以
+                <select id="testchat-member" ${options ? "" : "disabled"}>${options || ""}</select>
+                的身份发言
+              </span>
+            </div>
+            <textarea id="testchat-text" rows="2" maxlength="500" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）" aria-label="测试群聊内容"></textarea>
+            <div class="composer-bottom">
+              <span class="hint">回复按真实链路生成并自动分条，只留在这个页面。</span>
+              <span class="composer-actions"><button class="primary" type="submit">发送</button></span>
+            </div>
+            <div id="testchat-result" class="composer-result"></div>
+          </form>
+        </div>
+        <aside class="inspector">
+          <h3>模拟成员</h3>
+          <div id="testchat-members">${testchatMemberList()}</div>
+          <form id="testchat-add-form" class="inline-form" autocomplete="off">
+            <input id="testchat-new-name" maxlength="20" placeholder="新成员名字">
+            <button class="ghost" type="submit">加成员</button>
+          </form>
+          <p class="hint">QQ 号随机生成且互不重复，只用来区分说话人。</p>
+          <h3 style="margin-top:18px">群名</h3>
+          <div class="inline-form">
+            <input id="testchat-name" maxlength="40" value="${esc(data.name || "")}">
+            <button type="button" class="ghost" data-action="testchat-rename">改名</button>
+          </div>
+          <p class="hint" style="margin-top:14px">这里的对话不会发到 QQ，也不影响任何真实群；「重置群聊」会清空消息和记忆。</p>
+        </aside>
+      </div>`;
+  }
+
+  function testchatBubble(message) {
+    const bot = message.role === "bot";
+    const name = bot ? "tomato" : message.name || "成员";
+    const qq = bot ? "" : `<span class="mono hint">${message.user_id}</span>`;
+    const time = message.ts
+      ? new Date(message.ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+      : "";
+    return `
+      <div class="msg ${bot ? "bot" : "sent"}">
+        <span class="avatar">${bot ? "🍅" : esc(String(name).slice(0, 1))}</span>
+        <div class="msg-body">
+          <div class="msg-head"><strong>${esc(name)}</strong>${qq}<span>${time}</span></div>
+          <div class="bubble">${esc(message.text)}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderTestChat() {
+    const box = $("#testchat-scroll");
+    if (!box) return;
+    const messages = state.testchat?.messages || [];
+    box.innerHTML = messages.length
+      ? messages.map(testchatBubble).join("")
+      : `<div class="empty"><strong>测试群聊</strong>右边加几个成员，选一个身份说句话试试。<br>回复会按真实提示词生成，并按句自动分条。</div>`;
+    const members = $("#testchat-members");
+    if (members) members.innerHTML = testchatMemberList();
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function loadTestChat() {
+    try {
+      state.testchat = await api("/testchat");
+      const members = testchatMembers();
+      if (!members.some((item) => item.user_id === state.testchatMember)) {
+        state.testchatMember = members.length ? members[0].user_id : null;
+      }
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function sendTestChat(text) {
+    if (state.testchatBusy) return;
+    const member = currentMember();
+    if (!member) {
+      toast("先加一个成员再发言", "error");
+      return;
+    }
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    state.testchatBusy = true;
+    const result = $("#testchat-result");
+    if (result) {
+      result.textContent = `${member.name} 说完，tomato 正在想…`;
+      result.classList.remove("error");
+    }
+    try {
+      state.testchat = await api("/testchat/messages", {
+        method: "POST",
+        body: JSON.stringify({ user_id: member.user_id, text: clean }),
+      });
+      if (result) result.textContent = "";
+    } catch (err) {
+      if (result) {
+        result.textContent = err.message;
+        result.classList.add("error");
+      }
+    } finally {
+      state.testchatBusy = false;
+      renderTestChat();
+      renderHeader();
+      const input = $("#testchat-text");
+      if (input) input.focus();
+    }
+  }
+
+  async function addTestChatMember(name) {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    try {
+      state.testchat = await api("/testchat/members", { method: "POST", body: JSON.stringify({ name: clean }) });
+      const added = state.testchat.member;
+      if (added) state.testchatMember = added.user_id;
+      toast(`已加成员 ${clean}（${added?.user_id ?? ""}）`, "ok");
+      render();
+      renderView();
+      renderTestChat();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function removeTestChatMember(userId) {
+    const member = testchatMembers().find((item) => item.user_id === userId);
+    if (!(await confirmAction(`删掉成员「${member?.name || userId}」？聊天记录不会跟着删。`, { okText: "删除" }))) return;
+    try {
+      state.testchat = await api(`/testchat/members/${userId}`, { method: "DELETE" });
+      if (state.testchatMember === userId) state.testchatMember = testchatMembers()[0]?.user_id || null;
+      render();
+      renderView();
+      renderTestChat();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function renameTestChat() {
+    const input = $("#testchat-name");
+    const name = input ? input.value.trim() : "";
+    try {
+      state.testchat = await api("/testchat", { method: "POST", body: JSON.stringify({ name }) });
+      renderHeader();
+      toast("群名已更新", "ok");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function resetTestChat() {
+    if (!(await confirmAction("清空测试群聊的消息和记忆？成员会保留。", { okText: "清空" }))) return;
+    try {
+      state.testchat = await api("/testchat/reset", { method: "POST" });
+      state.memory = [];
+      toast("测试群聊已清空", "ok");
+      renderView();
+      renderTestChat();
+    } catch (err) {
+      toast(err.message, "error");
     }
   }
 
@@ -1655,16 +1887,18 @@
   function openGroup(groupId, tab = "overview") {
     state.groupId = groupId;
     state.view = "group";
-    state.tab = tab;
-    if (groupId === WEBUI_TEST && tab === "chat") {
-      loadChatHistory().then(() => {
-        render();
-        renderChatMessages();
+    state.tab = groupId === WEBUI_TEST ? (tab === "memory" ? "memory" : "chat") : tab;
+    render();
+    if (groupId === WEBUI_TEST) {
+      loadTestChat().then(() => {
+        renderHeader();
+        renderView();
+        renderTestChat();
+        const input = $("#testchat-text");
+        if (input) input.focus();
       });
-      render();
-    } else {
-      render();
-      if (tab === "memory") loadMemory(groupId).then(() => {
+    } else if (tab === "memory") {
+      loadMemory(groupId).then(() => {
         if (state.view === "group" && state.tab === "memory") {
           const body = $("#memory-body");
           if (body) body.innerHTML = memoryBody();
@@ -1832,7 +2066,10 @@
         state.tab = tabButton.dataset.tab;
         render();
         renderView();
-        if (state.tab === "chat") loadChatHistory().then(() => renderChatMessages());
+        if (state.tab === "chat") {
+          if (state.groupId === WEBUI_TEST) loadTestChat().then(() => renderTestChat());
+          else loadChatHistory().then(() => renderChatMessages());
+        }
         return;
       }
       const sectionButton = event.target.closest("[data-section]");
@@ -1870,6 +2107,10 @@
 
     $("#view").addEventListener("change", (event) => {
       const target = event.target;
+      if (target.id === "testchat-member") {
+        state.testchatMember = Number(target.value);
+        return;
+      }
       if (target.id === "card-file") {
         const file = target.files && target.files[0];
         target.value = "";
@@ -1976,6 +2217,12 @@
 
     $("#view").addEventListener("keydown", (event) => {
       const target = event.target;
+      if (target.id === "testchat-text" && event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        const form = $("#test-composer");
+        if (form) form.requestSubmit();
+        return;
+      }
       if (target.id === "chat-text" && event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         const form = $("#composer");
@@ -2005,6 +2252,24 @@
     });
 
     $("#view").addEventListener("submit", (event) => {
+      const form = event.target;
+      if (form.id === "test-composer") {
+        event.preventDefault();
+        const input = $("#testchat-text");
+        const text = input ? input.value.trim() : "";
+        if (!text) return;
+        if (input) input.value = "";
+        sendTestChat(text);
+        return;
+      }
+      if (form.id === "testchat-add-form") {
+        event.preventDefault();
+        const input = $("#testchat-new-name");
+        const value = input ? input.value.trim() : "";
+        if (input) input.value = "";
+        addTestChatMember(value);
+        return;
+      }
       if (event.target.id !== "composer") return;
       event.preventDefault();
       const input = $("#chat-text");
@@ -2038,12 +2303,16 @@
         selectView("settings");
         break;
       case "open-chat":
-        state.view = "group";
-        state.tab = "chat";
-        if (state.groupId !== WEBUI_TEST) state.groupId = WEBUI_TEST;
-        render();
-        renderView();
-        loadChatHistory().then(() => renderChatMessages());
+        openGroup(WEBUI_TEST, "chat");
+        break;
+      case "testchat-remove-member":
+        removeTestChatMember(Number(element.dataset.userId));
+        break;
+      case "testchat-rename":
+        renameTestChat();
+        break;
+      case "testchat-reset":
+        resetTestChat();
         break;
       case "toggle-enabled": {
         const group = (state.status?.groups || []).find((item) => item.group_id === groupId);

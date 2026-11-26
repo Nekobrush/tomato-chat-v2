@@ -110,6 +110,18 @@ def _llm():
     return llm
 
 
+def _group_names():
+    from . import group_names
+
+    return group_names
+
+
+def _testchat():
+    from bot_plugins.ai_chat import testchat
+
+    return testchat
+
+
 def _online_bots() -> dict[str, Any]:
     try:
         import nonebot
@@ -168,6 +180,7 @@ def _group_payload(group_id: str) -> dict[str, Any]:
     state = runtime.state(group_id)
     return {
         "group_id": group_id,
+        "name": _group_names().name_for(group_id),
         "enabled": state.enabled,
         "water_enabled": state.water_enabled,
         "water_probability": state.water_probability,
@@ -206,6 +219,11 @@ async def health() -> dict[str, Any]:
 async def status() -> dict[str, Any]:
     pipeline = _pipeline()
     bots = _online_bots()
+    if bots:
+        try:
+            await _group_names().refresh(cfg.ALLOW_GROUPS)
+        except Exception:  # noqa: BLE001 - 群名只是锦上添花
+            pass
     groups = [_group_payload(group_id) for group_id in sorted(cfg.ALLOW_GROUPS)]
     counts = _emotion_counts()
     return {
@@ -640,6 +658,146 @@ async def get_memory(group_id: str) -> dict[str, Any]:
 async def clear_memory(group_id: str) -> dict[str, Any]:
     removed = _pipeline().reset_group(group_id)
     return {"ok": True, "removed": removed}
+
+
+# ---------------------------------------------------------------------------
+# 群名
+# ---------------------------------------------------------------------------
+
+
+class GroupNameIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+
+
+@router.get("/group-names")
+def list_group_names() -> dict[str, Any]:
+    return {"ok": True, "names": _group_names().all_names()}
+
+
+@router.put("/group-names/{group_id}")
+async def set_group_name(group_id: str, body: GroupNameIn) -> dict[str, Any]:
+    if not _GROUP_ID.match(group_id):
+        raise HTTPException(status_code=400, detail="群号必须是 3-12 位数字喵")
+    name = _group_names().rename(group_id, body.name)
+    return {"ok": True, "group_id": group_id, "name": name}
+
+
+# ---------------------------------------------------------------------------
+# 测试群聊：模拟多个成员，走真实管线但不发到 QQ
+# ---------------------------------------------------------------------------
+
+
+def _testchat_payload(state: dict[str, Any]) -> dict[str, Any]:
+    module = _testchat()
+    return {
+        "ok": True,
+        "group_id": module.GROUP_ID,
+        "name": state.get("name") or module.DEFAULT_NAME,
+        "bot_id": WEBUI_SESSION_BOT_ID,
+        "members": state.get("members") or [],
+        "messages": state.get("messages") or [],
+        "max_members": module.MAX_MEMBERS,
+        "max_messages": module.MAX_MESSAGES,
+    }
+
+
+class TestChatIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+
+
+class TestChatMemberIn(BaseModel):
+    name: str = Field(default="", max_length=20)
+
+
+class TestChatMessageIn(BaseModel):
+    user_id: int
+    text: str = Field(default="", max_length=500)
+
+
+@router.get("/testchat")
+def get_testchat() -> dict[str, Any]:
+    return _testchat_payload(_testchat().load())
+
+
+@router.post("/testchat")
+def rename_testchat(body: TestChatIn) -> dict[str, Any]:
+    module = _testchat()
+    state = module.load()
+    return _testchat_payload(module.rename(state, body.name))
+
+
+@router.post("/testchat/members")
+def add_testchat_member(body: TestChatMemberIn) -> dict[str, Any]:
+    module = _testchat()
+    state = module.load()
+    try:
+        member = module.add_member(state, body.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    payload = _testchat_payload(state)
+    payload["member"] = member
+    return payload
+
+
+@router.delete("/testchat/members/{user_id}")
+def remove_testchat_member(user_id: int) -> dict[str, Any]:
+    module = _testchat()
+    state = module.load()
+    try:
+        module.remove_member(state, user_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个成员喵") from exc
+    return _testchat_payload(state)
+
+
+@router.post("/testchat/messages")
+async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
+    module = _testchat()
+    pipeline = _pipeline()
+    state = module.load()
+    try:
+        member = module.find_member(state, body.user_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个成员喵") from exc
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="先说点什么喵")
+
+    occurred_at = int(time.time() * 1000)
+    focus = pipeline.focus_hint(member["name"], member["user_id"], text, 1)
+    async with pipeline.group_lock(module.GROUP_ID):
+        messages = await pipeline.generate_reply(
+            module.GROUP_ID,
+            WEBUI_SESSION_BOT_ID,
+            focus=focus,
+            split_fallback=True,
+        )
+
+    # 生成成功之后才落盘：模型报错时页面不会留下半截对话
+    module.append(state, "user", member["name"], member["user_id"], text, ts=occurred_at)
+    pipeline.remember_user(module.GROUP_ID, member["name"], member["user_id"], text)
+
+    bubbles: list[dict[str, Any]] = []
+    previous = ""
+    for message in messages:
+        plain = message.extract_plain_text()
+        delay = 0 if not previous else pipeline.split_delay(previous)
+        bubbles.append({"text": plain, "delay": delay, "has_image": bool(message)})
+        module.append(state, "bot", cfg.AI_NAME, int(WEBUI_SESSION_BOT_ID), plain)
+        previous = plain
+
+    payload = _testchat_payload(state)
+    payload["bubbles"] = bubbles
+    return payload
+
+
+@router.post("/testchat/reset")
+def reset_testchat() -> dict[str, Any]:
+    module = _testchat()
+    state = module.load()
+    module.clear_messages(state)
+    _pipeline().reset_group(module.GROUP_ID)
+    return _testchat_payload(state)
 
 
 # ---------------------------------------------------------------------------
