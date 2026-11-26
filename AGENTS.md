@@ -163,8 +163,7 @@ node --check webui\static\app.js
 
 - 新功能要有测试；纯文案/样式改动至少说明「手动验证步骤」。
 - 不留调试代码：探针、`console.log`、临时脚本（`_patch.py` 之类）、被注释掉的旧实现。
-- 更新 `CHANGELOG.md` 的「未发布」小节（按「群聊页 / 人格与提示词 / 记忆 / 工程化」分组）。
-- 涉及用户可见行为的，README 中英两份都要改。
+- **平时不要在功能提交里改 `README*.md` / `CHANGELOG.md`**：维护者要求把这些留到推送 GitHub 前一次性补齐，功能提交只做代码 + 测试。
 
 ### 冲突处理
 
@@ -177,6 +176,7 @@ node --check webui\static\app.js
 - 一次提交只做一件事；信息格式 `feat|fix|docs|test|refactor|chore(范围): 中文简述`。
 - **不要 `git push`**：维护者环境（校园网）经常连不上 GitHub，推送由维护者决定；本地提交即可。
 - 不提交运行期文件（见「配置与数据」），不提交 `resources/emotions/`（表情包不入库）。
+- 文档（README 中英、CHANGELOG、截图）集中到「推送 GitHub」那一刻统一编辑，功能提交不夹带。
 
 ## 常见任务配方
 
