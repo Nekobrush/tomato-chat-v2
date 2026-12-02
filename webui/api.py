@@ -736,11 +736,17 @@ def _testchat_payload(state: dict[str, Any]) -> dict[str, Any]:
         "messages": state.get("messages") or [],
         "max_members": module.MAX_MEMBERS,
         "max_messages": module.MAX_MESSAGES,
+        "water_enabled": bool(state.get("water_enabled", module.DEFAULT_WATER_ENABLED)),
+        "water_probability": float(
+            state.get("water_probability", module.DEFAULT_WATER_PROBABILITY)
+        ),
     }
 
 
 class TestChatIn(BaseModel):
     name: str = Field(default="", max_length=40)
+    water_enabled: bool | None = None
+    water_probability: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class TestChatMemberIn(BaseModel):
@@ -750,6 +756,7 @@ class TestChatMemberIn(BaseModel):
 class TestChatMessageIn(BaseModel):
     user_id: int
     text: str = Field(default="", max_length=500)
+    mention: bool = False
 
 
 @router.get("/testchat")
@@ -758,10 +765,17 @@ def get_testchat() -> dict[str, Any]:
 
 
 @router.post("/testchat")
-def rename_testchat(body: TestChatIn) -> dict[str, Any]:
+def update_testchat(body: TestChatIn) -> dict[str, Any]:
     module = _testchat()
     state = module.load()
-    return _testchat_payload(module.rename(state, body.name))
+    module.rename(state, body.name)
+    if body.water_enabled is not None or body.water_probability is not None:
+        module.update_settings(
+            state,
+            water_enabled=body.water_enabled,
+            water_probability=body.water_probability,
+        )
+    return _testchat_payload(state)
 
 
 @router.post("/testchat/members")
@@ -801,7 +815,29 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
     if not text:
         raise HTTPException(status_code=400, detail="先说点什么喵")
 
+    # 和真实群聊一样先落用户消息与记忆（ignore 策略不记），再决定要不要回复
+    policy = pipeline.bot_reply_policy(member["user_id"])
     occurred_at = int(time.time() * 1000)
+    module.append(state, "user", member["name"], member["user_id"], text, ts=occurred_at)
+    if policy != "ignore":
+        pipeline.remember_user(module.GROUP_ID, member["name"], member["user_id"], text)
+
+    water_enabled = bool(state.get("water_enabled", module.DEFAULT_WATER_ENABLED))
+    water_probability = float(
+        state.get("water_probability", module.DEFAULT_WATER_PROBABILITY)
+    )
+    reply, reason = pipeline.decide_group_reply(
+        member["user_id"],
+        is_tome=body.mention,
+        water_enabled=water_enabled,
+        water_probability=water_probability,
+    )
+    if not reply:
+        payload = _testchat_payload(state)
+        payload["replied"] = False
+        payload["reason"] = reason
+        return payload
+
     focus = pipeline.focus_hint(member["name"], member["user_id"], text, 1)
     async with pipeline.group_lock(module.GROUP_ID):
         messages = await pipeline.generate_reply(
@@ -810,10 +846,6 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
             focus=focus,
             split_fallback=True,
         )
-
-    # 生成成功之后才落盘：模型报错时页面不会留下半截对话
-    module.append(state, "user", member["name"], member["user_id"], text, ts=occurred_at)
-    pipeline.remember_user(module.GROUP_ID, member["name"], member["user_id"], text)
 
     bubbles: list[dict[str, Any]] = []
     previous = ""
@@ -826,6 +858,8 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
 
     payload = _testchat_payload(state)
     payload["bubbles"] = bubbles
+    payload["replied"] = True
+    payload["reason"] = ""
     return payload
 
 

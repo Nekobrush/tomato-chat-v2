@@ -17,6 +17,21 @@ def sandbox(tmp_path, monkeypatch):
     yield tmp_path
 
 
+def test_water_settings_default_and_update(tmp_path):
+    state = testchat.load()
+    assert state["water_enabled"] is False
+    assert state["water_probability"] == pytest.approx(testchat.DEFAULT_WATER_PROBABILITY)
+
+    testchat.update_settings(state, water_enabled=True, water_probability=0.42)
+    saved = json.loads((tmp_path / "testchat.json").read_text(encoding="utf-8"))
+    assert saved["water_enabled"] is True
+    assert saved["water_probability"] == pytest.approx(0.42)
+
+    reloaded = testchat.load()
+    assert reloaded["water_enabled"] is True
+    assert reloaded["water_probability"] == pytest.approx(0.42)
+
+
 def test_new_user_id_is_unique_and_not_bot():
     existing = {10000}
     ids = set()

@@ -24,6 +24,8 @@
     testchat: null,
     testchatMember: null,
     testchatBusy: false,
+    testchatMention: false,
+    testchatNote: "",
     dragDepth: 0,
     logs: [],
     logAuto: true,
@@ -845,10 +847,13 @@
                 <select id="testchat-member" ${options ? "" : "disabled"}>${options || ""}</select>
                 的身份发言
               </span>
+              <span class="composer-actions">
+                <button type="button" id="testchat-mention" class="ghost chip ${state.testchatMention ? "active" : ""}" aria-pressed="${state.testchatMention}">@ tomato</button>
+              </span>
             </div>
-            <textarea id="testchat-text" rows="2" maxlength="500" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）" aria-label="测试群聊内容"></textarea>
+            <textarea id="testchat-text" rows="2" maxlength="500" placeholder="说点什么…（Enter 发送，Shift+Enter 换行，@ 用上面的按钮）" aria-label="测试群聊内容"></textarea>
             <div class="composer-bottom">
-              <span class="hint">回复按真实链路生成并自动分条，只留在这个页面。</span>
+              <span class="hint">${state.testchatMention ? "这条会 @ 机器人，按回复策略决定回不回。" : "没有 @ 时按水群概率随机，和真实群聊一致。"}</span>
               <span class="composer-actions"><button class="primary" type="submit">发送</button></span>
             </div>
             <div id="testchat-result" class="composer-result"></div>
@@ -862,6 +867,18 @@
             <button class="ghost" type="submit">加成员</button>
           </form>
           <p class="hint">QQ 号随机生成且互不重复，只用来区分说话人。</p>
+          <h3 style="margin-top:18px">回复设置</h3>
+          <div class="inline-form">
+            <label class="toggle-row">
+              <input type="checkbox" id="testchat-water" ${data.water_enabled ? "checked" : ""}>
+              <span>没被 @ 时也允许水群</span>
+            </label>
+          </div>
+          <div class="inline-form">
+            <input id="testchat-prob" type="number" min="0" max="100" step="1" value="${Math.round((data.water_probability ?? 0.03) * 100)}" ${data.water_enabled ? "" : "disabled"}>
+            <span class="hint">% 水群概率</span>
+          </div>
+          <p class="hint">@ 按钮用来模拟「@ 了机器人」；没 @ 时按这里的概率随机决定回不回，和真实群聊同一套判定。</p>
           <h3 style="margin-top:18px">群名</h3>
           <div class="inline-form">
             <input id="testchat-name" maxlength="40" value="${esc(data.name || "")}">
@@ -929,11 +946,16 @@
       result.classList.remove("error");
     }
     try {
-      state.testchat = await api("/testchat/messages", {
+      const payload = await api("/testchat/messages", {
         method: "POST",
-        body: JSON.stringify({ user_id: member.user_id, text: clean }),
+        body: JSON.stringify({ user_id: member.user_id, text: clean, mention: state.testchatMention }),
       });
-      if (result) result.textContent = "";
+      state.testchat = payload;
+      state.testchatMention = false;
+      if (result) {
+        result.textContent = payload.replied === false ? `没回复：${payload.reason}` : "";
+        result.classList.toggle("error", false);
+      }
     } catch (err) {
       if (result) {
         result.textContent = err.message;
@@ -945,6 +967,19 @@
       renderHeader();
       const input = $("#testchat-text");
       if (input) input.focus();
+    }
+  }
+
+  async function updateTestChatSettings(patch) {
+    try {
+      state.testchat = await api("/testchat", {
+        method: "POST",
+        body: JSON.stringify({ name: state.testchat?.name || "", ...patch }),
+      });
+      renderView();
+      renderTestChat();
+    } catch (err) {
+      toast(err.message, "error");
     }
   }
 
@@ -2172,6 +2207,15 @@
         state.testchatMember = Number(target.value);
         return;
       }
+      if (target.id === "testchat-water") {
+        updateTestChatSettings({ water_enabled: target.checked });
+        return;
+      }
+      if (target.id === "testchat-prob") {
+        const value = Math.min(Math.max(Number(target.value) || 0, 0), 100);
+        updateTestChatSettings({ water_probability: value / 100 });
+        return;
+      }
       if (target.id === "card-file") {
         const file = target.files && target.files[0];
         target.value = "";
@@ -2315,6 +2359,15 @@
         break;
       case "goto-testchat":
         openGroup(WEBUI_TEST, "chat");
+        break;
+      case "testchat-mention":
+        state.testchatMention = !state.testchatMention;
+        renderView();
+        renderTestChat();
+        {
+          const input = $("#testchat-text");
+          if (input) input.focus();
+        }
         break;
       case "testchat-remove-member":
         removeTestChatMember(Number(element.dataset.userId));

@@ -26,8 +26,18 @@ STORE: Path = BASE_DIR / "data" / "testchat.json"
 DEFAULT_MEMBER_NAMES = ("番茄", "烧饼", "路人甲")
 
 
+DEFAULT_WATER_ENABLED = False
+DEFAULT_WATER_PROBABILITY = 0.03
+
+
 def _empty() -> dict[str, Any]:
-    return {"name": DEFAULT_NAME, "members": [], "messages": []}
+    return {
+        "name": DEFAULT_NAME,
+        "members": [],
+        "messages": [],
+        "water_enabled": DEFAULT_WATER_ENABLED,
+        "water_probability": DEFAULT_WATER_PROBABILITY,
+    }
 
 
 def new_user_id(existing: set[int]) -> int:
@@ -49,6 +59,12 @@ def load() -> dict[str, Any]:
 
     state = _empty()
     state["name"] = str(raw.get("name") or DEFAULT_NAME).strip() or DEFAULT_NAME
+    state["water_enabled"] = bool(raw.get("water_enabled", DEFAULT_WATER_ENABLED))
+    try:
+        probability = float(raw.get("water_probability", DEFAULT_WATER_PROBABILITY))
+    except (TypeError, ValueError):
+        probability = DEFAULT_WATER_PROBABILITY
+    state["water_probability"] = min(max(probability, 0.0), 1.0)
 
     members: list[dict[str, Any]] = []
     seen: set[int] = set()
@@ -113,6 +129,20 @@ def save(state: dict[str, Any]) -> None:
         tmp.replace(STORE)
     except OSError as exc:
         logger.warning(f"保存测试群聊失败：{exc}")
+
+
+def update_settings(
+    state: dict[str, Any],
+    *,
+    water_enabled: bool | None = None,
+    water_probability: float | None = None,
+) -> dict[str, Any]:
+    """改测试群聊的「水群」设置，模拟真实群的自动聊天开关。"""
+    if water_enabled is not None:
+        state["water_enabled"] = bool(water_enabled)
+    if water_probability is not None:
+        state["water_probability"] = min(max(float(water_probability), 0.0), 1.0)
+    return save(state)
 
 
 def rename(state: dict[str, Any], name: str) -> dict[str, Any]:

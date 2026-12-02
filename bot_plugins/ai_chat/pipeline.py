@@ -151,6 +151,36 @@ def should_reply(
     return True
 
 
+def decide_group_reply(
+    user_id: int | str,
+    *,
+    is_tome: bool,
+    water_enabled: bool,
+    water_probability: float,
+    roll: float | None = None,
+) -> tuple[bool, str]:
+    """按真实群聊的判定顺序决定要不要回复，返回 (是否回复, 不回复的原因)。
+
+    顺序和 `bot_plugins/ai_chat/__init__.py` 的 `handle_group_message` 一致：
+    先看 bot 回复策略，再按「被 @」或「水群概率」决定。
+    """
+    policy = bot_reply_policy(user_id)
+    if policy == "ignore":
+        return False, "这个账号被标记为「完全忽略」，不回复也不记记忆"
+    if policy in {"mention", "mention_low"} and not is_tome:
+        return False, "按回复策略，只有被 @ 时才会理这个账号"
+    if is_tome:
+        low_chance = cfg.BOT_MENTION_LOW_PROBABILITY
+        value = random.random() if roll is None else roll
+        if not should_reply(policy, is_tome=True, roll=value, low_chance=low_chance):
+            return False, f"被 @ 了，但降低回复意愿的骰子没中（{low_chance * 100:.0f}%）"
+        return True, ""
+    value = random.random() if roll is None else roll
+    if not water_enabled or value > water_probability:
+        return False, f"没有 @ 机器人，水群概率 {water_probability * 100:.1f}% 也没中"
+    return True, ""
+
+
 def remember_user(
     group_id: str,
     nickname: str,

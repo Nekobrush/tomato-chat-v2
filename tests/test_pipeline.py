@@ -430,3 +430,38 @@ def test_should_reply(policy, is_tome, roll, expected):
     assert (
         pipeline.should_reply(policy, is_tome=is_tome, roll=roll, low_chance=0.55) is expected
     )
+
+
+@pytest.mark.parametrize(
+    "accounts, is_tome, water_enabled, water_probability, roll, expected",
+    [
+        ({"111": {"memory": "full", "reply": "normal"}}, False, False, 0.03, 0.5, False),
+        ({"111": {"memory": "full", "reply": "normal"}}, False, True, 0.50, 0.10, True),
+        ({"111": {"memory": "full", "reply": "normal"}}, False, True, 0.50, 0.90, False),
+        ({"111": {"memory": "full", "reply": "normal"}}, True, False, 0.00, 0.0, True),
+        ({"111": {"memory": "full", "reply": "mention"}}, False, True, 0.99, 0.0, False),
+        ({"111": {"memory": "full", "reply": "mention"}}, True, False, 0.00, 0.0, True),
+        ({"111": {"memory": "full", "reply": "mention_low"}}, True, False, 0.00, 0.10, True),
+        ({"111": {"memory": "full", "reply": "mention_low"}}, True, False, 0.00, 0.90, False),
+        ({"111": {"memory": "ignore", "reply": "ignore"}}, True, True, 0.99, 0.0, False),
+    ],
+)
+def test_decide_group_reply(
+    monkeypatch,
+    accounts,
+    is_tome,
+    water_enabled,
+    water_probability,
+    roll,
+    expected,
+):
+    monkeypatch.setattr(cfg, "BOT_ACCOUNTS", accounts)
+    reply, reason = pipeline.decide_group_reply(
+        111,
+        is_tome=is_tome,
+        water_enabled=water_enabled,
+        water_probability=water_probability,
+        roll=roll,
+    )
+    assert reply is expected
+    assert bool(reason) is (not expected)

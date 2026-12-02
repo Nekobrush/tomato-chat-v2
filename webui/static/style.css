@@ -507,3 +507,9 @@ dialog::backdrop{background:#0d111a66}
 .field-col { display: flex; flex-direction: column; gap: 6px; }
 .field-tools { display: flex; justify-content: flex-end; }
 #models-editor .botmark-row .mono { min-width: 96px; }
+
+.chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink-3);font-size:13px;cursor:pointer}
+.chip:hover{border-color:var(--line-strong);color:var(--ink-2)}
+.chip.active{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+.toggle-row{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-3)}
+.toggle-row input{width:auto}
