@@ -178,6 +178,6 @@ def log_usage(
     if completion_tokens and elapsed > 0:
         speed = f"，{completion_tokens / elapsed:.1f} tok/s"
     logger.info(
-        f"模型调用 {label}/{model} prompt={prompt} completion={completion} "
-        f"耗时={elapsed:.2f}s{speed}"
+        f"模型 {label}/{model} in={prompt} out={completion} "
+        f"{elapsed:.2f}s{speed}"
     )

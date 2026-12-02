@@ -173,7 +173,7 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
         roll=random_float(),
     )
     state.last_msg_id = str(event.message_id)
-    logger.info(f"[{group_id}] 决策 {plan.as_log()}")
+    logger.info(f"[群:{group_id}] 决策 {plan.summary}")
 
     if reply_policy == "mention_low" and is_tome and plan.action == "reply":
         # 被 @ 也按概率决定回不回，避免被当成有求必应的客服

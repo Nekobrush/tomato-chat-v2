@@ -119,6 +119,43 @@ class DecisionPlan:
     human_count: int = 0
     log: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def summary(self) -> str:
+        """单行业务摘要：分支、状态、概率拆解、裁剪条数与动作。"""
+        if self.action == "repeat":
+            branch = "P1:复读"
+        elif self.state == "at_mention":
+            branch = "P0:@Bot"
+        elif self.state == "cold_start":
+            branch = "P2:冷群"
+        elif self.state == "repeat":
+            branch = "P1:复读"
+        else:
+            branch = "P3:概率"
+        if self.action == "skip":
+            branch = "SKIP"
+
+        labels = {"monologue": "陈述", "discussion": "谈论", "crowded": "混战"}
+        state = labels.get(self.state, self.state)
+        picked = len(self.selected_ids)
+        cap = int(self.log.get("cap") or len(self.selected_ids) or 0)
+
+        parts = [f"{branch}", f"{state}", f"human={self.human_count}"]
+        if self.probability > 0:
+            base = float(self.log.get("base") or 0.0)
+            interest = float(self.log.get("interest") or 0.0)
+            cooldown = float(self.log.get("cooldown") or 0.0)
+            freq = float(self.log.get("freq") or 0.0)
+            speed = float(self.log.get("speed") or 0.0)
+            parts.append(
+                f"p={self.probability:.2f}"
+                f"(base{base:+.2f} int{interest:+.2f} cd{cooldown:+.2f}"
+                f" fq{freq:+.2f} sp{speed:+.2f})"
+            )
+        parts.append(f"mem={picked}/{cap}")
+        parts.append("-> reply" if self.action == "reply" else f"-> {self.action}")
+        return " ".join(parts)
+
     def as_log(self) -> str:
         return (
             f"action={self.action} state={self.state} humans={self.human_count} "
@@ -424,6 +461,7 @@ class DecisionEngine:
             worldbook_refs=refs,
             probability=final,
             reasons=reasons,
+            log=log,
         )
 
     # -------------------------------------------------------------- 概率修正
@@ -498,6 +536,7 @@ class DecisionEngine:
 
     # -------------------------------------------------------------- 裁剪/风格
     def _select(self, plan: DecisionPlan, window: list[Any]) -> None:
+        plan.log["cap"] = self.config.max_window
         if plan.action != "reply":
             return
         cfg = self.config

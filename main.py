@@ -26,6 +26,9 @@ def main() -> None:
         sys.path.insert(0, str(ROOT))
 
     nonebot.init()
+    from logsetup import setup_logging
+
+    setup_logging()
     nonebot.get_driver().register_adapter(Adapter)
     nonebot.load_plugins(str(ROOT / "bot_plugins"))
 

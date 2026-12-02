@@ -175,3 +175,20 @@ def test_state_by_human_count(humans: int, expected: str) -> None:
     records = [make(str(i), f"消息{i}", uid=str(i), ts=now - (10 - i)) for i in range(humans)]
     plan = engine(p_max=0.0).evaluate(records, bot_id="9", now=now, roll=0.99)
     assert plan.log["state"] == expected
+
+
+def test_plan_summary_is_single_line():
+    from bot_plugins.ai_chat.decision import DecisionPlan
+
+    plan = DecisionPlan(
+        action="reply",
+        state="discussion",
+        probability=0.32,
+        log={"base": 0.25, "interest": 0.20, "cooldown": 0.13, "cap": 12},
+        selected_ids=["1", "2", "3"],
+        human_count=2,
+    )
+    line = plan.summary
+    assert "\n" not in line
+    assert "P3:概率" in line and "谈论" in line and "mem=3/12" in line
+    assert "p=0.32" in line and "base+0.25" in line and "int+0.20" in line
