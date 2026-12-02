@@ -22,30 +22,7 @@ from .api import VERSION, public_router, router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 LOG_DIR = cfg.BASE_DIR / "logs"
-LOG_FILE = LOG_DIR / "bot.log"
-
-_log_sink_installed = False
-
-
-def install_log_sink() -> None:
-    """把 NoneBot 的 loguru 日志同时写一份到 logs/bot.log，供网页查看。"""
-    global _log_sink_installed
-    if _log_sink_installed:
-        return
-    from nonebot.log import logger
-
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    logger.add(
-        str(LOG_FILE),
-        rotation="5 MB",
-        retention=5,
-        encoding="utf-8",
-        enqueue=True,
-        level="INFO",
-        format="{time:YYYY-MM-DD HH:mm:ss} | {level:<8} | {name}:{line} - {message}",
-    )
-    _log_sink_installed = True
-
+LOG_FILE = LOG_DIR / "app.log"
 
 def setup(app: FastAPI) -> FastAPI:
     """注册 API、静态页面和日志文件输出。重复调用是安全的。"""
@@ -80,8 +57,7 @@ def setup(app: FastAPI) -> FastAPI:
         include_in_schema=False,
     )
     app.state.tomato_webui = True
-    install_log_sink()
     return app
 
 
-__all__ = ["VERSION", "install_log_sink", "setup"]
+__all__ = ["VERSION", "setup"]

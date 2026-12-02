@@ -984,16 +984,29 @@ async def shutdown(request: Request) -> dict[str, object]:
     return {"ok": True, "message": "服务将在 1 秒内停止"}
 
 
+_LOG_POLL_RE = re.compile(r'"GET /api/(?:health|status|logs)[^"]*"\s+200')
+
+
 @router.get("/logs")
-async def get_logs(lines: int = Query(default=200, ge=10, le=2000)) -> dict[str, Any]:
-    path = cfg.BASE_DIR / "logs" / "bot.log"
+async def get_logs(
+    lines: int = Query(default=200, ge=10, le=2000),
+    raw: bool = Query(default=False),
+) -> dict[str, Any]:
+    """返回最近的日志；默认隐藏 WebUI 自己的轮询访问行（raw=true 看全量）。"""
+    log_dir = cfg.BASE_DIR / "logs"
+    path = log_dir / "app.log"
+    if not path.exists():
+        path = log_dir / "bot.log"  # 兼容旧版本的日志文件
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return {"lines": [], "path": str(path), "hint": "还没有日志文件，启动后会自动创建"}
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"读取日志失败：{exc}") from exc
-    return {"lines": text.splitlines()[-lines:], "path": str(path)}
+    rows = text.splitlines()
+    if not raw:
+        rows = [row for row in rows if not _LOG_POLL_RE.search(row)]
+    return {"lines": rows[-lines:], "path": str(path)}
 
 
 # ---------------------------------------------------------------------------

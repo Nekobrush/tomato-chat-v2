@@ -656,3 +656,25 @@ def test_shutdown_local_schedules_exit(monkeypatch):
     result = asyncio.run(webui_api.shutdown(request))
     assert result["ok"] is True
     assert called
+
+
+def test_logs_hide_polling_access_lines(client, tmp_path, monkeypatch):
+    import webui.api as webui_api
+
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    (log_dir / "app.log").write_text(
+        "01:00:00 | INFO | [群:893] 决策 P3:概率 谈论 human=2\n"
+        '01:00:01 | INFO | 127.0.0.1:1 - "GET /api/status HTTP/1.1" 200\n'
+        '01:00:02 | INFO | 127.0.0.1:2 - "GET /api/logs?lines=400 HTTP/1.1" 200\n'
+        "01:00:03 | INFO | 模型 x in=1 out=1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(webui_api.cfg, "BASE_DIR", tmp_path)
+
+    body = client.get("/api/logs?lines=50").json()
+    assert any("决策" in line for line in body["lines"])
+    assert not any("/api/status" in line for line in body["lines"])
+
+    raw = client.get("/api/logs?lines=50&raw=true").json()
+    assert any("/api/status" in line for line in raw["lines"])
