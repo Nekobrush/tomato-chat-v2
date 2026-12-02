@@ -7,6 +7,7 @@ import json
 import httpx
 import pytest
 
+import bot_config as cfg
 from bot_plugins.ai_chat.errors import LLMError
 from bot_plugins.ai_chat.providers import SUPPORTED_TYPES, create_provider, provider_type
 from bot_plugins.ai_chat.providers.base import GenerationParams
@@ -135,8 +136,23 @@ async def test_openai_chat_payload() -> None:
     assert body["stream"] is False
     assert body["temperature"] == 0.7
     assert body["top_p"] == 0.9
-    assert body["max_tokens"] == 64
+    # 未关闭思考时，max_tokens = 正文预算 + 思考预算
+    assert body["max_tokens"] == 64 + cfg.THINK_BUDGET
     assert body["repeat_penalty"] == 1.1
+
+
+async def test_openai_thinking_disabled_uses_content_budget_only() -> None:
+    """明确关闭思考时，不再额外叠加思考预算。"""
+    provider = _openai({"extra_body": {"thinking": {"type": "disabled"}}})
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "喵"}}]})
+
+    await _install(provider, handler)
+    assert await provider.chat("m", [{"role": "user", "content": "hi"}]) == "喵"
+    assert seen["body"]["max_tokens"] == 64
 
 
 async def test_openai_chat_content_parts() -> None:
@@ -184,7 +200,7 @@ async def test_openai_chat_reasoning_only() -> None:
         )
 
     await _install(provider, handler)
-    with pytest.raises(LLMError, match="reasoning_effort"):
+    with pytest.raises(LLMError, match="THINK_BUDGET"):
         await provider.chat("m", [])
 
 
@@ -360,7 +376,6 @@ def test_supports_vision_override_wins() -> None:
 
 
 def test_supports_vision_respects_global_switch(monkeypatch) -> None:
-    import bot_config as cfg
 
     provider = _openai()
     monkeypatch.setattr(cfg, "VISION_ENABLED", False)

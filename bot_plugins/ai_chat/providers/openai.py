@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+import bot_config as cfg
+
 from ..errors import LLMError
 from .base import ChatProvider, GenerationParams, log_usage
 
@@ -63,6 +65,29 @@ def _format_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return formatted
 
 
+_THINK_OFF_KEYS = ("reasoning_effort", "thinking", "enable_thinking")
+
+
+def thinking_disabled(extra_body: dict[str, Any]) -> bool:
+    """配置里明确要求关闭思考时返回 True。"""
+    effort = extra_body.get("reasoning_effort")
+    if isinstance(effort, str) and effort.lower() in {"none", "minimal"}:
+        return True
+    thinking = extra_body.get("thinking")
+    if isinstance(thinking, dict) and thinking.get("type") == "disabled":
+        return True
+    if thinking is False or extra_body.get("enable_thinking") is False:
+        return True
+    return False
+
+
+def content_budget(max_tokens: int, extra_body: dict[str, Any]) -> int:
+    """把 max_tokens 解释为「正文预算」；思考模式额外加 THINK_BUDGET。"""
+    if thinking_disabled(extra_body):
+        return max_tokens
+    return max_tokens + int(getattr(cfg, "THINK_BUDGET", 0) or 0)
+
+
 class OpenAICompatibleProvider(ChatProvider):
     kind = "openai"
     kind_label = "OpenAI 兼容"
@@ -95,7 +120,7 @@ class OpenAICompatibleProvider(ChatProvider):
         body: dict[str, Any] = {
             "temperature": p.temperature,
             "top_p": p.top_p,
-            "max_tokens": p.max_tokens,
+            "max_tokens": content_budget(p.max_tokens, self._extra_body),
         }
         if p.stop:
             body["stop"] = list(p.stop)
@@ -204,8 +229,8 @@ class OpenAICompatibleProvider(ChatProvider):
             if message.get("reasoning_content"):
                 raise LLMError(
                     f"模型 {model} 的思考内容用尽了 max_tokens，没有留下正文喵。"
-                    '可以在该模型源配置里加 extra_body: {"reasoning_effort": "none"}，'
-                    "或者调大 bot_config.PREDICT"
+                    '可以在该模型源配置里加 extra_body: {"thinking": {"type": "disabled"}}，'
+                    "或者调大 bot_config.THINK_BUDGET"
                 )
             raise LLMError(f"模型 {model} 返回了空内容")
         return str(content)

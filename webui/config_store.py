@@ -32,6 +32,8 @@ FIELDS: list[dict[str, Any]] = [
      "help": "ollama 直接生效；OpenAI 兼容源需在模型源里开启 send_sampling 或写进 extra_body"},
     {"key": "PREDICT", "label": "最大生成 token", "kind": "int", "min": 16, "max": 4096,
      "help": "本地生成速度约 20 tok/s，这个值直接决定最长等待时间"},
+    {"key": "THINK_BUDGET", "label": "思考额外预算", "kind": "int", "min": 0, "max": 16384,
+     "help": "推理模型的思考额度；PREDICT 只算正文，关闭思考时不叠加"},
     {"key": "TEMPERATURE", "label": "温度", "kind": "float", "min": 0, "max": 2, "step": 0.05},
     {"key": "TOP_K", "label": "top_k", "kind": "int", "min": 0, "max": 1000,
      "help": "ollama 直接生效；OpenAI 兼容源需开启 send_sampling"},

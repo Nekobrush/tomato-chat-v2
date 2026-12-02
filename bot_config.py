@@ -83,6 +83,7 @@ DEFAULT_MODEL_INDEX = 0
 GLOBAL_CTX = 8192          # 上下文长度
 REPEAT_PENALTY = 1.55      # 不重复率（越高越不重复）
 PREDICT = 128              # 最多生成的 token 数（非推理模型 128 足够；推理模型走 extra_body 关思考）
+THINK_BUDGET = 1024        # 推理模型额外给的思考预算；PREDICT 只约束正文，关闭思考时不加
 TEMPERATURE = 0.85         # 越大感情越丰富
 TOP_K = 70                 # k 越大答案越百花齐放
 TOP_P = 0.975              # p 越大答案越百花齐放
@@ -238,6 +239,7 @@ _OVERLAY_SCALARS = {
     "GLOBAL_CTX": int,
     "REPEAT_PENALTY": float,
     "PREDICT": int,
+    "THINK_BUDGET": int,
     "TEMPERATURE": float,
     "TOP_K": int,
     "TOP_P": float,
