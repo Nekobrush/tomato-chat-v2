@@ -635,3 +635,24 @@ def test_testchat_message_reports_missing_model(client, sandbox, monkeypatch):
     assert response.status_code == 400
     assert "没有可用模型" in response.json()["detail"]
 
+
+
+def test_shutdown_blocks_remote(client):
+    resp = client.post("/api/shutdown")
+    # TestClient 的 client.host 是 "testclient"，不在本机白名单里
+    assert resp.status_code == 403
+
+
+def test_shutdown_local_schedules_exit(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from webui import api as webui_api
+
+    called: list[float] = []
+    monkeypatch.setattr(webui_api, "_schedule_exit", lambda delay=0.8: called.append(delay))
+
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+    result = asyncio.run(webui_api.shutdown(request))
+    assert result["ok"] is True
+    assert called

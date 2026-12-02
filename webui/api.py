@@ -16,6 +16,7 @@ import os
 import pathlib
 import re
 import secrets
+import threading
 import time
 from datetime import datetime
 from functools import lru_cache
@@ -964,6 +965,23 @@ async def reset_chat() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 日志
 # ---------------------------------------------------------------------------
+
+
+def _schedule_exit(delay: float = 0.8) -> None:
+    """给响应留出返回时间，然后结束整个进程。"""
+    timer = threading.Timer(delay, lambda: os._exit(0))
+    timer.daemon = True
+    timer.start()
+
+
+@router.post("/shutdown")
+async def shutdown(request: Request) -> dict[str, object]:
+    """只允许本机停止服务；远端必须显式拒绝，避免误操作。"""
+    host = (request.client.host if request.client else "") or ""
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise HTTPException(status_code=403, detail="只允许本机停止服务")
+    _schedule_exit()
+    return {"ok": True, "message": "服务将在 1 秒内停止"}
 
 
 @router.get("/logs")

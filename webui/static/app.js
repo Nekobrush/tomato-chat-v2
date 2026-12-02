@@ -2596,6 +2596,17 @@
         if (image) image.src = `/api/emotions/${encodeURIComponent(element.dataset.emotion)}?t=${Date.now()}`;
         break;
       }
+      case "shutdown": {
+        if (!window.confirm("停止服务？机器人会立刻下线，需要重新运行 start.bat。")) return;
+        api("/shutdown", { method: "POST" })
+          .then(() => {
+            const about = $("#about-dialog");
+            if (about) about.close();
+            toast("服务正在停止，可以关闭这个页面");
+          })
+          .catch((err) => toast(`停止失败：${err.message}`));
+        break;
+      }
       case "about": {
         const about = $("#about-dialog");
         $("#about-version").textContent = `v${state.status?.version || "2.0.0"}`;

@@ -107,6 +107,10 @@
         <dt>数据目录</dt><dd class="mono">webui_config.json · logs/</dd>
       </dl>
       <p class="hint">提示：这里保存的设置写进 <code>webui_config.json</code>，删掉它就会回到 <code>bot_config.py</code> 的默认值。</p>
+      <div class="about-actions">
+        <button type="button" class="danger" data-action="shutdown">停止服务</button>
+        <span class="hint">停止后 QQ 不再回复，需要重新运行 <code>start.bat</code> 才能恢复。</span>
+      </div>
     </div>
     <div class="dialog-foot"><span></span><div class="dialog-foot-actions"><button value="ok" type="submit" class="primary">好</button></div></div>
   </form>
