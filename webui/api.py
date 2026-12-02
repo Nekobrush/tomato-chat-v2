@@ -828,16 +828,31 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
     water_probability = float(
         state.get("water_probability", module.DEFAULT_WATER_PROBABILITY)
     )
-    reply, reason = pipeline.decide_group_reply(
-        member["user_id"],
+    # 和真实群聊同一条决策链：状态、概率、短路链统一由 pipeline.decide 判定
+    decision = state.setdefault("decision", {})
+    ctx = pipeline.ReplyContext(
+        bot_id=int(WEBUI_SESSION_BOT_ID),
+        last_msg_id=str(decision.get("last_msg_id") or ""),
+        last_reply=float(decision.get("last_reply") or 0.0),
+        bot_replies=[float(item) for item in decision.get("bot_replies") or []],
+    )
+    plan = pipeline.decide(
+        module.GROUP_ID,
+        ctx,
         is_tome=body.mention,
         water_enabled=water_enabled,
         water_probability=water_probability,
     )
-    if not reply:
+    state["decision"] = {
+        "last_msg_id": ctx.last_msg_id,
+        "last_reply": ctx.last_reply,
+        "bot_replies": list(ctx.bot_replies),
+    }
+    if plan.action != "reply":
+        module.save(state)
         payload = _testchat_payload(state)
         payload["replied"] = False
-        payload["reason"] = reason
+        payload["reason"] = "；".join(plan.reasons) if plan.reasons else plan.summary
         return payload
 
     focus = pipeline.focus_hint(member["name"], member["user_id"], text, 1)
@@ -848,21 +863,29 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
                 WEBUI_SESSION_BOT_ID,
                 focus=focus,
                 split_fallback=True,
+                plan=plan,
             )
     except LLMError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    bubbles: list[dict[str, Any]] = []
-    previous = ""
     for message in messages:
-        plain = message.extract_plain_text()
-        delay = 0 if not previous else pipeline.split_delay(previous)
-        bubbles.append({"text": plain, "delay": delay, "has_image": bool(message)})
-        module.append(state, "bot", cfg.AI_NAME, int(WEBUI_SESSION_BOT_ID), plain)
-        previous = plain
+        module.append(
+            state,
+            "bot",
+            cfg.AI_NAME,
+            int(WEBUI_SESSION_BOT_ID),
+            message.extract_plain_text(),
+        )
 
+    pipeline.note_reply(ctx)
+    state["decision"] = {
+        "last_msg_id": ctx.last_msg_id,
+        "last_reply": ctx.last_reply,
+        "bot_replies": list(ctx.bot_replies),
+    }
+    module.save(state)
     payload = _testchat_payload(state)
-    payload["bubbles"] = bubbles
+    payload["bubbles"] = pipeline.bubbles(messages)
     payload["replied"] = True
     payload["reason"] = ""
     return payload

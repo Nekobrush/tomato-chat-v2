@@ -1,9 +1,11 @@
 """回复流水线测试：情绪提取、纠错提示、Message 组装（模型用假实现）。"""
 
 import pytest
+from nonebot.adapters.onebot.v11 import Message
 
 import bot_config as cfg
 from bot_plugins.ai_chat import pipeline, prompts
+from bot_plugins.ai_chat.memory import Record
 from bot_plugins.ai_chat.model import LLMError
 
 BOT_ID = 10000  # 测试里代表机器人自己的 QQ 号
@@ -431,40 +433,55 @@ def test_should_reply(policy, is_tome, roll, expected):
         pipeline.should_reply(policy, is_tome=is_tome, roll=roll, low_chance=0.55) is expected
     )
 
-
-@pytest.mark.parametrize(
-    "accounts, is_tome, water_enabled, water_probability, roll, expected",
-    [
-        ({"111": {"memory": "full", "reply": "normal"}}, False, False, 0.03, 0.5, False),
-        ({"111": {"memory": "full", "reply": "normal"}}, False, True, 0.50, 0.10, True),
-        ({"111": {"memory": "full", "reply": "normal"}}, False, True, 0.50, 0.90, False),
-        ({"111": {"memory": "full", "reply": "normal"}}, True, False, 0.00, 0.0, True),
-        ({"111": {"memory": "full", "reply": "mention"}}, False, True, 0.99, 0.0, False),
-        ({"111": {"memory": "full", "reply": "mention"}}, True, False, 0.00, 0.0, True),
-        ({"111": {"memory": "full", "reply": "mention_low"}}, True, False, 0.00, 0.10, True),
-        ({"111": {"memory": "full", "reply": "mention_low"}}, True, False, 0.00, 0.90, False),
-        ({"111": {"memory": "ignore", "reply": "ignore"}}, True, True, 0.99, 0.0, False),
-    ],
-)
-def test_decide_group_reply(
-    monkeypatch,
-    accounts,
-    is_tome,
-    water_enabled,
-    water_probability,
-    roll,
-    expected,
-):
-    monkeypatch.setattr(cfg, "BOT_ACCOUNTS", accounts)
-    reply, reason = pipeline.decide_group_reply(
-        111,
-        is_tome=is_tome,
-        water_enabled=water_enabled,
-        water_probability=water_probability,
-        roll=roll,
+def test_decide_skips_quiet_group(monkeypatch):
+    """没 @ 且关了水群：不调模型，直接给 skip 与原因。"""
+    ctx = pipeline.ReplyContext(bot_id=1)
+    plan = pipeline.decide(
+        "g1",
+        ctx,
+        is_tome=False,
+        water_enabled=False,
+        water_probability=0.03,
     )
-    assert reply is expected
-    assert bool(reason) is (not expected)
+    assert plan.action == "skip"
+    assert plan.reasons and "水群概率" in plan.reasons[0]
+
+
+def test_decide_advances_last_msg_id(monkeypatch):
+    """决策后把游标推进到最新一条记忆的消息 ID。"""
+    record = Record(role="user", content="[1]a(2):\nhi", meta={"id": "42"})
+    monkeypatch.setattr(pipeline.store, "records", lambda _gid: [record])
+    monkeypatch.setattr(
+        pipeline,
+        "books",
+        lambda: [],
+    )
+    ctx = pipeline.ReplyContext(bot_id=1)
+    plan = pipeline.decide(
+        "g1",
+        ctx,
+        is_tome=True,
+        water_enabled=True,
+        water_probability=0.5,
+        roll=0.0,
+    )
+    assert ctx.last_msg_id == "42"
+    assert plan.action in {"reply", "skip", "repeat"}
+
+
+def test_note_reply_records_timestamp():
+    ctx = pipeline.ReplyContext()
+    pipeline.note_reply(ctx, at=123.0)
+    assert ctx.bot_replies == [123.0]
+    assert ctx.last_reply == 123.0
+
+
+def test_bubbles_adds_delay_after_first():
+    messages = [Message("一"), Message("二")]
+    rows = pipeline.bubbles(messages)
+    assert [row["text"] for row in rows] == ["一", "二"]
+    assert rows[0]["delay"] == 0
+    assert rows[1]["delay"] >= 0
 
 def test_fit_length_keeps_complete_sentences() -> None:
     """超长时只在句末标点处收尾，绝不把半句话发出去。"""

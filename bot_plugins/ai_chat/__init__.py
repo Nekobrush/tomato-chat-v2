@@ -32,7 +32,6 @@ import bot_config as cfg
 
 from . import pipeline
 from .commands import USAGE_TEXT, handle_command
-from .decision import DecisionConfig, DecisionEngine
 from .model import llm
 from .runtime import STATES, GroupState, nickname
 from .runtime import state as _state
@@ -157,22 +156,16 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
         merge_pending(group_id)
         return
 
-    if not is_tome and not state.water_enabled:
-        # 群里关掉了自动聊天：只对 @ 有反应
-        merge_pending(group_id)
-        return
-
-    # 决策层：是否回复、回哪条、带哪些上下文，都由 DecisionEngine 判定
-    plan = DecisionEngine(DecisionConfig.from_cfg()).evaluate(
-        pipeline.store.records(group_id),
+    # 决策层：是否回复、回哪条、带哪些上下文，统一由 pipeline.decide 判定
+    plan = pipeline.decide(
+        group_id,
+        state,
+        is_tome=is_tome,
+        water_enabled=state.water_enabled,
+        water_probability=state.water_probability,
         bot_id=event.self_id,
-        last_processed_id=state.last_msg_id,
-        bot_last_reply=state.last_reply or None,
-        bot_replies=list(state.bot_replies),
-        books=pipeline.books(),
         roll=random_float(),
     )
-    state.last_msg_id = str(event.message_id)
     logger.info(f"[群:{group_id}] 决策 {plan.summary}")
 
     if reply_policy == "mention_low" and is_tome and plan.action == "reply":

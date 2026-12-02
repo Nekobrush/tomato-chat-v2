@@ -37,6 +37,7 @@ def _empty() -> dict[str, Any]:
         "messages": [],
         "water_enabled": DEFAULT_WATER_ENABLED,
         "water_probability": DEFAULT_WATER_PROBABILITY,
+        "decision": {},
     }
 
 
@@ -206,5 +207,6 @@ def append(
 
 def clear_messages(state: dict[str, Any]) -> dict[str, Any]:
     state["messages"] = []
+    state["decision"] = {}
     save(state)
     return state

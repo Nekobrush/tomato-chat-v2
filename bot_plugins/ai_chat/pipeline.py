@@ -7,6 +7,7 @@ import pathlib
 import random
 import re
 import time
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -152,35 +153,86 @@ def should_reply(
     return True
 
 
-def decide_group_reply(
-    user_id: int | str,
+@dataclass(slots=True)
+class ReplyContext:
+    """决策层需要的会话状态。
+
+    真实群聊直接传 ``runtime.GroupState``（同名字段鸭子类型），
+    测试群聊把同样的四个字段存进 ``data/testchat.json`` 的 ``decision`` 里。
+    """
+
+    bot_id: int = 0
+    last_msg_id: str = ""
+    last_reply: float = 0.0
+    bot_replies: list[float] = field(default_factory=list)
+
+
+def decide(
+    group_id: str,
+    ctx: ReplyContext,
     *,
     is_tome: bool,
     water_enabled: bool,
     water_probability: float,
+    bot_id: int | None = None,
+    books_list: list[Any] | None = None,
     roll: float | None = None,
-) -> tuple[bool, str]:
-    """按真实群聊的判定顺序决定要不要回复，返回 (是否回复, 不回复的原因)。
+) -> Any:
+    """唯一决策入口：真实群聊与测试群聊都走这里，避免两套判定逻辑漂移。
 
-    顺序和 `bot_plugins/ai_chat/__init__.py` 的 `handle_group_message` 一致：
-    先看 bot 回复策略，再按「被 @」或「水群概率」决定。
+    返回 ``decision.DecisionPlan``；同时把 ``ctx.last_msg_id`` 推进到最新一条记忆。
     """
-    policy = bot_reply_policy(user_id)
-    if policy == "ignore":
-        return False, "这个账号被标记为「完全忽略」，不回复也不记记忆"
-    if policy in {"mention", "mention_low"} and not is_tome:
-        return False, "按回复策略，只有被 @ 时才会理这个账号"
-    if is_tome:
-        low_chance = cfg.BOT_MENTION_LOW_PROBABILITY
-        value = random.random() if roll is None else roll
-        if not should_reply(policy, is_tome=True, roll=value, low_chance=low_chance):
-            return False, f"被 @ 了，但降低回复意愿的骰子没中（{low_chance * 100:.0f}%）"
-        return True, ""
-    value = random.random() if roll is None else roll
-    if not water_enabled or value > water_probability:
-        return False, f"没有 @ 机器人，水群概率 {water_probability * 100:.1f}% 也没中"
-    return True, ""
+    from .decision import DecisionConfig, DecisionEngine, DecisionPlan
 
+    if bot_id is not None:
+        ctx.bot_id = int(bot_id)
+    records = store.records(group_id)
+    if not is_tome and not water_enabled:
+        plan: Any = DecisionPlan(
+            action="skip",
+            state="quiet",
+            reasons=[f"没有 @ 机器人，水群概率 {water_probability * 100:.1f}% 也没中"],
+            human_count=0,
+        )
+    else:
+        plan = DecisionEngine(DecisionConfig.from_cfg()).evaluate(
+            records,
+            bot_id=ctx.bot_id,
+            last_processed_id=ctx.last_msg_id,
+            bot_last_reply=ctx.last_reply or None,
+            bot_replies=list(ctx.bot_replies),
+            books=books_list if books_list is not None else books(),
+            roll=roll if roll is not None else random.random(),
+        )
+    if records:
+        latest = str(records[-1].meta.get("id") or "")
+        if latest:
+            ctx.last_msg_id = latest
+    return plan
+
+
+def note_reply(ctx: ReplyContext, at: float | None = None) -> None:
+    """记录一次 Bot 发言，供冷却与话痨惩罚使用。"""
+    moment = float(at if at is not None else time.time())
+    ctx.bot_replies.append(moment)
+    ctx.last_reply = moment
+
+
+def bubbles(messages: list[Message]) -> list[dict[str, Any]]:
+    """把分条消息压成前端气泡（文本 + 间隔），测试群聊与日志复用。"""
+    result: list[dict[str, Any]] = []
+    previous = ""
+    for message in messages:
+        text = message.extract_plain_text()
+        result.append(
+            {
+                "text": text,
+                "delay": 0 if not previous else split_delay(previous),
+                "has_image": bool(message),
+            }
+        )
+        previous = text
+    return result
 
 def remember_user(
     group_id: str,
