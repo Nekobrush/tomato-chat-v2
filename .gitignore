@@ -36,3 +36,12 @@ dist/
 # 参考用的第三方样例项目（酒馆世界书/角色卡编辑器），只作实现参考，不入库
 世界书角色卡编辑器/
 webui_books.json
+
+# 编辑器与临时文件（一律进 data/tmp/，别摊在根目录）
+.idea/
+.vscode/
+*.tmp
+*.bak
+*.orig
+.DS_Store
+data/tmp/

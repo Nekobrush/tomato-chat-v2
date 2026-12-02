@@ -78,6 +78,29 @@ Start-Process .\.venv\Scripts\python.exe -ArgumentList "main.py" -WindowStyle Hi
 | `tools/` | `bench_prompt.py`（对比提示词长度与 prefill 耗时）、`pack_release.ps1`（发版打包） | 打包脚本必须 UTF-8 with BOM |
 | `launcher.py` / `start.bat` | 一键启动：建 venv、装依赖、起服务、开浏览器 | `start.bat` 必须 CRLF |
 
+## 目录结构（已敲定，别再往根目录堆东西）
+
+```text
+tomato-chat/
+├─ main.py launcher.py logsetup.py bot_config.py start.bat   # 只有入口和顶层配置在根
+├─ bot_plugins/ai_chat/     # 插件：pipeline/prompts/decision/memory/...
+├─ webui/                   # 控制台：api.py、config_store.py、static/
+├─ tests/                   # pytest（conftest 已隔离落盘路径）
+├─ tools/                   # 一次性/维护脚本（bench_prompt.py、pack_release.ps1）
+├─ deploy/ docs/ .github/   # 部署单元、截图与说明、CI/模板
+├─ data/                    # 运行期数据（忽略入库）：webui_config/prompts/books、memory/、testchat.json、group_names.json、tmp/
+├─ logs/                    # app.log / access.log（忽略）
+└─ resources/emotions/      # 表情包（忽略，不进 git）
+```
+
+规则：
+
+- **根目录只放入口、顶层配置、标准文档**。新功能一律进 `bot_plugins/` 或 `webui/`；新增脚本进 `tools/`。
+- **临时产物统一放 `data/tmp/`**（已 ignore）：临时脚本、导出文件、实验数据都不许放根目录，用完删掉。
+- **参考项目放仓库外**：`../refs/`（如 GPT-Speak、世界书角色卡编辑器），不要复制进仓库。
+- **运行期文件不提交**：`data/`、`logs/`、`resources/emotions/*/*`、`.env`、`launcher.*.log`。
+- 仓库根出现新的散落文件时，先想清楚它属于上面哪一类；放不进去就说明结构该讨论，而不是直接扔根目录。
+
 ## 配置与数据（不要提交）
 
 优先级：`bot_config.py`（默认）→ `webui_config.json`（控制台保存的业务配置）→

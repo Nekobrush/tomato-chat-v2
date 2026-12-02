@@ -20,7 +20,7 @@ from typing import Any
 
 import bot_config as cfg
 
-PROMPTS_FILE = cfg.BASE_DIR / "webui_prompts.json"
+PROMPTS_FILE = cfg.local_data_file("webui_prompts.json")
 
 # 情绪列表，写进提示词里告诉模型可以使用哪些情绪
 EMOTION_LIST = "、".join(cfg.EMOTIONS)

@@ -10,6 +10,22 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 
+# 本地运行期数据（记忆、测试群聊、群名、网页保存的配置）统一放 data/，别堆在仓库根目录
+DATA_DIR = BASE_DIR / "data"
+
+
+def local_data_file(name: str) -> Path:
+    """返回 data/<name>；旧版本留在根目录的同名文件会在首次访问时自动搬进来。"""
+    target = DATA_DIR / name
+    legacy = BASE_DIR / name
+    if legacy.is_file() and not target.exists():
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            legacy.replace(target)
+        except OSError:  # 文件被占用时保持旧位置，不阻塞启动
+            return legacy
+    return target
+
 # ------------------------------- 身份 -------------------------------
 # AI 的名字（同时用于提示词和提示语）
 AI_NAME = "tomato"
@@ -118,7 +134,7 @@ MEMORY_TOKEN_BUDGET = 0
 # ---------------------------------------------------------------- 设定书
 # 世界书 / 角色书：酒馆格式的 JSON，命中关键词的条目会被拼进每轮消息尾部。
 WORLDBOOK_ENABLED = True
-WORLDBOOK_FILE = BASE_DIR / "webui_books.json"
+WORLDBOOK_FILE = local_data_file("webui_books.json")
 WORLDBOOK_MAX_CHARS = 1200  # 每轮最多注入多少字（超出就按优先级截断）
 MERGE_MAX_LEN = 128        # 未回复的连续消息合并时，单条内容的最大长度
 # 记忆持久化：开启后每个群一份 JSON，重启不再失忆。
@@ -247,10 +263,10 @@ SPLIT_DELAY_JITTER = 0.3
 # ------------------------------- WebUI 覆盖 -------------------------------
 # 网页控制台保存设置时会写这个文件；存在时用它覆盖上面的同名配置，
 # 这样既不用改 Python 源码，也不用把配置写进 .env。
-# 删掉 webui_config.json 就回到本文件的默认值。
+# 删掉 data/webui_config.json 就回到本文件的默认值。
 import json  # noqa: E402  (放在最后，避免打乱上面的配置阅读顺序)
 
-_WEBUI_OVERLAY = BASE_DIR / "webui_config.json"
+_WEBUI_OVERLAY = local_data_file("webui_config.json")
 
 
 def _as_bool(value) -> bool:

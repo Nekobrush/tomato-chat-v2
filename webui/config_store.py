@@ -133,7 +133,7 @@ class ConfigError(ValueError):
 
 
 def overlay_path() -> Path:
-    return cfg.BASE_DIR / OVERLAY_NAME
+    return Path(cfg._WEBUI_OVERLAY)
 
 
 # ---------------------------------------------------------------------------
