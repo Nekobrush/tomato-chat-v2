@@ -465,3 +465,22 @@ def test_decide_group_reply(
     )
     assert reply is expected
     assert bool(reason) is (not expected)
+
+def test_fit_length_keeps_complete_sentences() -> None:
+    """超长时只在句末标点处收尾，绝不把半句话发出去。"""
+    limit = cfg.RESP_LEN_LIMIT
+    text = "第一句话在这里结束。" + "第二句也很长" * (limit // 3) + "。"
+    fitted = pipeline._fit_length(text)
+    assert fitted
+    assert fitted[-1] in pipeline._SENTENCE_ENDINGS
+    assert len(fitted) <= limit * 2
+
+    # 阈值内没有句末标点、但后面不远处有：整句保留，不硬切
+    long_first = "啊" * (limit + 5) + "。尾巴"
+    assert pipeline._fit_length(long_first) == "啊" * (limit + 5) + "。"
+
+    # 全篇没有句末标点：返回空串，交给上层兜底
+    assert pipeline._fit_length("啊" * (limit * 3)) == ""
+
+    # 短文本原样返回
+    assert pipeline._fit_length("你好喵") == "你好喵"

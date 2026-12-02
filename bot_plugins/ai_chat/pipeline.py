@@ -439,19 +439,27 @@ def pick_emotion_image(emotion: str | None) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 def _fit_length(text: str) -> str:
-    """超长时在标点处截断，而不是让它写满 PREDICT 个 token。
+    """超过 RESP_LEN_LIMIT 时只保留完整句，绝不硬切半句。
 
-    本地每多生成一个 token 都要多等，而且长回复大概率会被 post-processing 裁掉，
-    不如在生成阶段就尽量短。
+    优先取阈值内最后一个句末标点；若第一句就超长，向后找最近的句末标点
+    （最多放宽到两倍阈值）；实在找不到完整句就返回空串，交给上层兜底。
     """
     limit = cfg.RESP_LEN_LIMIT
     if len(text) <= limit:
         return text
-    window = text[:limit]
-    cut = max(window.rfind(char) for char in _SENTENCE_ENDINGS)
-    if cut < limit // 2:
-        return window.rstrip()
-    return window[:cut].rstrip()
+
+    cut = max(text.rfind(char, 0, limit + 1) for char in _SENTENCE_ENDINGS)
+    if cut >= 0 and cut + 1 >= limit // 2:
+        return text[: cut + 1].rstrip()
+
+    far = min(len(text), limit * 2 + 1)
+    for index in range(limit + 1, far):
+        if text[index] in _SENTENCE_ENDINGS:
+            return text[: index + 1].rstrip()
+
+    if cut >= 0:
+        return text[: cut + 1].rstrip()
+    return ""
 
 
 def collect_tips(text: str, emotions: list[str]) -> str:
