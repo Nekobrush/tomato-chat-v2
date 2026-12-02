@@ -139,7 +139,11 @@
     } catch {}
     if (!response.ok) {
       const detail = data && (data.detail || data.message);
-      throw new Error(typeof detail === "string" ? detail : `请求失败（HTTP ${response.status}）`);
+      const label =
+        typeof detail === "string"
+          ? detail
+          : `请求失败（HTTP ${response.status}）：${(options.method || "GET").toUpperCase()} ${path}`;
+      throw new Error(label);
     }
     return data;
   }
@@ -1473,7 +1477,6 @@
 
   function viewSettings() {
     const values = state.config || {};
-    state.modelsDraft = null;
     const active = clampSection(state.settingsSection, SETTING_GROUPS.length);
     const index = SETTING_GROUPS.map(
       (group, index) => `<button type="button" data-section="${index}" class="${index === active ? "active" : ""}">${esc(group.title)}</button>`,
@@ -2179,6 +2182,7 @@
       const values = collectConfig();
       const data = await api("/config", { method: "POST", body: JSON.stringify({ values }) });
       state.config = data.values;
+      state.modelsDraft = null;
       state.dirty = false;
       const restart = data.restart_required || [];
       toast(restart.length ? `已保存；${restart.join("、")} 需要重启进程生效` : "设置已保存并生效", restart.length ? "" : "ok");

@@ -613,3 +613,25 @@ def test_preview_shows_worldbook_hint(client, sandbox, monkeypatch):
     assert data["approx_tokens"] > 0
     assert pipeline.store.count("webui-preview") == 0
 
+def test_testchat_message_reports_missing_model(client, sandbox, monkeypatch):
+    """模型源没有可用模型时，生成失败要变成 400 + 可读提示，而不是 500。"""
+    from bot_plugins.ai_chat import pipeline, testchat
+    from bot_plugins.ai_chat.errors import LLMError
+
+    monkeypatch.setattr(testchat, "STORE", sandbox / "testchat.json")
+
+    payload = client.get("/api/testchat").json()
+    member = payload["members"][0]
+
+    async def boom(*_args, **_kwargs):
+        raise LLMError("模型源 'deepseek' 还没有可用模型，先执行 chatset ss 同步一下喵")
+
+    monkeypatch.setattr(pipeline, "generate_reply", boom)
+
+    response = client.post(
+        "/api/testchat/messages",
+        json={"user_id": member["user_id"], "text": "@tomato 在吗", "mention": True},
+    )
+    assert response.status_code == 400
+    assert "没有可用模型" in response.json()["detail"]
+

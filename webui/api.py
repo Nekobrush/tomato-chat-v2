@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 import bot_config as cfg
 from bot_plugins.ai_chat import _version
+from bot_plugins.ai_chat.errors import LLMError
 
 from . import config_store
 
@@ -839,13 +840,16 @@ async def send_testchat_message(body: TestChatMessageIn) -> dict[str, Any]:
         return payload
 
     focus = pipeline.focus_hint(member["name"], member["user_id"], text, 1)
-    async with pipeline.group_lock(module.GROUP_ID):
-        messages = await pipeline.generate_reply(
-            module.GROUP_ID,
-            WEBUI_SESSION_BOT_ID,
-            focus=focus,
-            split_fallback=True,
-        )
+    try:
+        async with pipeline.group_lock(module.GROUP_ID):
+            messages = await pipeline.generate_reply(
+                module.GROUP_ID,
+                WEBUI_SESSION_BOT_ID,
+                focus=focus,
+                split_fallback=True,
+            )
+    except LLMError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     bubbles: list[dict[str, Any]] = []
     previous = ""
