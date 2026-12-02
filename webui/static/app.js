@@ -31,6 +31,7 @@
     dragDepth: 0,
     logs: [],
     logAuto: true,
+    logFile: "app",
     booted: false,
   };
 
@@ -365,7 +366,7 @@
       ];
       actions = [
         `<button type="button" data-action="refresh-logs">刷新</button>`,
-        `<label class="hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="logs-auto" ${state.logAuto ? "checked" : ""}> 自动刷新</label>`,
+        `<select id="logs-file" class="ghost" style="height:28px"><option value="app" ${state.logFile === "app" ? "selected" : ""}>业务日志 app.log</option><option value="access" ${state.logFile === "access" ? "selected" : ""}>访问日志 access.log</option></select><label class="hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="logs-auto" ${state.logAuto ? "checked" : ""}> 自动刷新</label>`,
       ];
     }
 
@@ -1982,7 +1983,7 @@
   function viewLogs() {
     return `
       <div class="logs-page">
-        <pre id="logs-console" class="logs-console"><span class="log-empty">正在读取 logs/bot.log…</span></pre>
+        <pre id="logs-console" class="logs-console"><span class="log-empty">正在读取日志…</span></pre>
       </div>`;
   }
 
@@ -2006,10 +2007,10 @@
     const consoleBox = $("#logs-console");
     if (!consoleBox) return;
     try {
-      const data = await api("/logs?lines=400");
+      const data = await api(`/logs?lines=400&file=${state.logFile}`);
       const lines = data.lines || [];
       if (!lines.length) {
-        consoleBox.innerHTML = `<span class="log-empty">${esc(data.hint || "还没有日志，程序启动后会自动创建 logs/bot.log")}</span>`;
+        consoleBox.innerHTML = `<span class="log-empty">${esc(data.hint || "当前文件还没有日志，程序运行后会自动创建")}</span>`;
         state.logs = [];
         return;
       }

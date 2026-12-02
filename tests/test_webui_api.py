@@ -281,17 +281,19 @@ def test_chat_reports_llm_errors(client, monkeypatch):
     assert "模型挂了喵" in response.json()["detail"]
 
 
-def test_logs_endpoint(client, sandbox):
-    log_dir = sandbox / "logs"
-    log_dir.mkdir()
+def test_logs_endpoint(client, sandbox, monkeypatch):
+    from logsetup import APP_LOG
+
     content = "\n".join(f"第{index}行" for index in range(1, 13)) + "\n"
-    (log_dir / "bot.log").write_text(content, encoding="utf-8")
+    APP_LOG.parent.mkdir(parents=True, exist_ok=True)
+    APP_LOG.write_text(content, encoding="utf-8")
 
     payload = client.get("/api/logs?lines=10").json()
 
     assert payload["lines"][-1] == "第12行"
     assert len(payload["lines"]) == 10
-    assert payload["path"].endswith("bot.log")
+    assert payload["path"].endswith("app.log")
+    assert payload["file"] == "app"
 
 
 def test_models_switch(client):
@@ -658,23 +660,18 @@ def test_shutdown_local_schedules_exit(monkeypatch):
     assert called
 
 
-def test_logs_hide_polling_access_lines(client, tmp_path, monkeypatch):
-    import webui.api as webui_api
+def test_logs_reads_layered_files(client, tmp_path, monkeypatch):
+    import logsetup
 
-    log_dir = tmp_path / "logs"
-    log_dir.mkdir()
-    (log_dir / "app.log").write_text(
-        "01:00:00 | INFO | [群:893] 决策 P3:概率 谈论 human=2\n"
-        '01:00:01 | INFO | 127.0.0.1:1 - "GET /api/status HTTP/1.1" 200\n'
-        '01:00:02 | INFO | 127.0.0.1:2 - "GET /api/logs?lines=400 HTTP/1.1" 200\n'
-        "01:00:03 | INFO | 模型 x in=1 out=1\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(webui_api.cfg, "BASE_DIR", tmp_path)
+    (tmp_path / "app.log").write_text("业务日志\n", encoding="utf-8")
+    (tmp_path / "access.log").write_text('"GET /api/status HTTP/1.1" 200\n', encoding="utf-8")
+    monkeypatch.setattr(logsetup, "APP_LOG", tmp_path / "app.log")
+    monkeypatch.setattr(logsetup, "ACCESS_LOG", tmp_path / "access.log")
 
-    body = client.get("/api/logs?lines=50").json()
-    assert any("决策" in line for line in body["lines"])
-    assert not any("/api/status" in line for line in body["lines"])
+    app_body = client.get("/api/logs?lines=50").json()
+    assert app_body["file"] == "app"
+    assert app_body["lines"] == ["业务日志"]
 
-    raw = client.get("/api/logs?lines=50&raw=true").json()
-    assert any("/api/status" in line for line in raw["lines"])
+    access_body = client.get("/api/logs?lines=50&file=access").json()
+    assert access_body["file"] == "access"
+    assert "/api/status" in access_body["lines"][0]

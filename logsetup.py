@@ -1,14 +1,17 @@
-"""控制台与文件日志配置。
+"""日志配置：控制台精简、文件分层、Web 可读。
 
-目标：
-- 文件日志保留全部细节（含 nonebot 调度、完整 traceback），按天轮转；
-- 控制台只留业务摘要，屏蔽 uvicorn 健康检查轮询与 Matcher 进出噪音；
-- `CONSOLE_VERBOSE=true` 时恢复详细视图，方便排查。
+设计（通用，不针对具体业务写死）：
+- `logs/app.log`   业务与框架日志，按天轮转，含 DEBUG（不含 HTTP 访问日志）；
+- `logs/access.log` HTTP 访问日志（uvicorn.access），按天轮转，完整保留；
+- 控制台只输出 app 日志的 INFO 及以上，并隐藏框架调度噪音；
+- `CONSOLE_VERBOSE=true` 时控制台回到 DEBUG 详细视图；
+- WebUI 的日志页读取这两个文件，由调用方选 `file=app|access`，不做字符串过滤。
+
+换行/编码：全部 UTF-8；文件用 enqueue 保证多线程安全。
 """
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 import sys
@@ -17,25 +20,24 @@ from pathlib import Path
 from nonebot.log import logger
 
 ROOT = Path(__file__).resolve().parent
-LOG_DIR = ROOT / "logs"
+LOG_DIR = Path(os.getenv("LOG_DIR", ROOT / "logs"))
+APP_LOG = LOG_DIR / "app.log"
+ACCESS_LOG = LOG_DIR / "access.log"
 
-# uvicorn 访问日志里只有健康检查被浏览器/探活频繁轮询，其余访问仍然保留
-_HEALTH_RE = re.compile(r'"GET /api/health[^"]*"\s+200')
-# WebUI 自己每几秒轮询一次，也不该刷控制台
-_POLL_RE = re.compile(r'"GET /api/(?:status|logs)[^"]*"\s+200')
-
-# nonebot 框架层的调度噪音，详细模式才展示
-_NOISE = (
-    "Event will be handled by",
-    "running complete",
-    "Matcher(",
-    "Event will be ignored",
+_CONSOLE_FORMAT = (
+    "<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <level>{message}</level>"
 )
-
-_CONSOLE_FORMAT = "<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <level>{message}</level>"
 _FILE_FORMAT = (
     "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <7} | "
     "{name}:{function}:{line} | {message}"
+)
+
+# nonebot 框架层高频调度日志：控制台隐藏，文件保留
+_FRAMEWORK_NOISE = (
+    "Event will be handled by",
+    "Event will be ignored",
+    "running complete",
+    "Matcher(",
 )
 
 
@@ -45,54 +47,36 @@ def verbose() -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on", "debug"}
 
 
-def console_filter(record: dict) -> bool:
-    """控制台过滤器：挡掉健康检查与框架调度噪音。"""
+def is_access_record(record: dict) -> bool:
+    """判断一条日志是否来自 HTTP 访问日志。
+
+    uvicorn 的访问日志经 std logging 转发到 loguru 后，`name` 会被深度修正成
+    调用模块名，靠名字判断不稳定；这里改用消息特征（请求行 + 状态码）。
+    """
     message = record.get("message") or ""
-    if _HEALTH_RE.search(message) or _POLL_RE.search(message):
+    return bool(re.search(r'"[A-Z]+ \S+ HTTP/\d\.\d" \d{3}', message))
+
+
+def console_filter(record: dict) -> bool:
+    """控制台过滤器：挡掉访问日志与框架调度噪音。"""
+    if is_access_record(record):
         return False
-    if not verbose() and any(token in message for token in _NOISE):
+    if not verbose() and any(token in (record.get("message") or "") for token in _FRAMEWORK_NOISE):
         return False
     return True
 
 
-class HealthAccessFilter(logging.Filter):
-    """挡掉 uvicorn 自己 StreamHandler 里的健康检查访问日志。"""
-
-    def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
-        try:
-            message = record.getMessage()
-        except Exception:  # pragma: no cover - 极端坏 record
-            return True
-        return not (_HEALTH_RE.search(message) or _POLL_RE.search(message))
-
-
-def health_filter_factory() -> logging.Filter:
-    """给 uvicorn 的 dictConfig 用：filters.health.() 指向这里。"""
-    return HealthAccessFilter()
-
-
-def _patch_uvicorn_logging() -> None:
-    """uvicorn 会用自己的 dictConfig 装 handler，绕过 loguru 的过滤器。
-
-    这里把健康检查过滤器挂到它的 access handler 上；其余访问日志照常输出。
-    """
-    try:
-        from uvicorn.config import LOGGING_CONFIG
-    except Exception:  # pragma: no cover - 没有 uvicorn 时不影响启动
-        return
-    LOGGING_CONFIG.setdefault("filters", {})["health"] = {
-        "()": "logsetup.health_filter_factory"
-    }
-    handler = LOGGING_CONFIG.get("handlers", {}).get("access")
-    if isinstance(handler, dict):
-        handler["filters"] = ["health"]
+def app_file_filter(record: dict) -> bool:
+    """业务文件只收 app 日志，访问日志单独进 access.log。"""
+    return not is_access_record(record)
 
 
 def setup_logging(file_level: str = "DEBUG") -> None:
-    """替换 nonebot 的默认 sink，装上「文件全量 + 控制台精简」两个 sink。"""
-    LOG_DIR.mkdir(exist_ok=True)
+    """安装「文件分层 + 控制台精简」的 sink 组合。重复调用安全。"""
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
     logger.remove()
-    _patch_uvicorn_logging()
+    # nonebot 的 driver 会把自己的 LOGGING_CONFIG 传给 uvicorn，
+    # 所有标准库日志统一经 LoguruHandler 进 loguru；因此这里只按「访问行」特征分流。
 
     logger.add(
         sys.stderr,
@@ -102,8 +86,21 @@ def setup_logging(file_level: str = "DEBUG") -> None:
         colorize=sys.stderr.isatty(),
     )
     logger.add(
-        LOG_DIR / "app.log",
+        ACCESS_LOG,
+        level="INFO",
+        filter=is_access_record,
+        format="{message}",
+        rotation="00:00",
+        retention="14 days",
+        encoding="utf-8",
+        enqueue=True,
+        backtrace=False,
+        diagnose=False,
+    )
+    logger.add(
+        APP_LOG,
         level=file_level,
+        filter=app_file_filter,
         format=_FILE_FORMAT,
         rotation="00:00",
         retention="14 days",
@@ -113,7 +110,8 @@ def setup_logging(file_level: str = "DEBUG") -> None:
         diagnose=False,
     )
     logger.info(
-        "日志已就绪：控制台 {}，文件 {}",
+        "日志已就绪：控制台 {}，业务 {}，访问 {}",
         "详细" if verbose() else "精简",
-        LOG_DIR / "app.log",
+        APP_LOG,
+        ACCESS_LOG,
     )
