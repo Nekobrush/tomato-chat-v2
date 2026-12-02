@@ -18,7 +18,8 @@
 - **群级开关**：按群开启/关闭对话与自动聊天，支持群白名单。
 - **识别其他机器人**：可以把任意 QQ 标记成 bot，并单独配记忆策略（完全忽略 / 占位符代替 / 完整记忆）与回复策略（完全忽略 / 仅 @ 时回 / 仅 @ 且降低意愿 / 常规），纯推送 bot 与模型驱动的 bot 可以区别对待。
 - **权限分级**：超级管理员（`.env` 的 `SUPERUSERS`）、群主/群管理员、普通成员三级权限。
-- **网页控制台**：内置 WebUI，在浏览器里看状态、改配置、调群开关、查记忆、跑测试群聊、看日志，改动即时生效。
+- **网页控制台**：内置 WebUI，在浏览器里看状态、改配置、调群开关、查记忆、跑测试群聊、调决策层参数、看日志，改动即时生效。
+- **决策层**：什么时候开口由滑窗 + 群聊状态决定——被 @ 必回、连续复读会跟风（不调模型）、冷群会主动破冰，其余情况按「基础意愿 + 兴趣 − 冷却 − 话痨 − 流速」掷骰，同时挑出本轮该带哪些记忆。所有参数在控制台「模型与设置 › 决策层」里调。
 - **一键启动**：双击 `start.bat`（或 `python launcher.py`）自动准备虚拟环境、装依赖、启动机器人并打开网页。
 
 ## 环境要求
@@ -94,7 +95,8 @@ python launcher.py --port 9000     # 临时换端口
 | 常量 | 说明 |
 | --- | --- |
 | `AI_NAME` | 机器人自称的出厂默认值；改名字在网页「人格与提示词」里改，会写进 `webui_prompts.json` |
-| `ALLOW_GROUPS` | 允许工作的群号集合，**必须把群号写进来**；留空（出厂默认）则机器人不理会任何群，在控制台「添加」后写进 `webui_config.json` |
+| `ALLOW_GROUPS` | 允许工作的群号集合，**必须把群号写进来**；留空（出厂默认）则机器人不理会任何群，在控制台「添加」后写进 `data/webui_config.json` |
+| `DECISION_*` | 决策层 22 个参数（滑窗/断层/冷群、三种状态基础意愿、兴趣与各惩罚系数、概率上下限）；在控制台「模型与设置 › 决策层」里可视化调整 |
 | `MODELS` | 模型源表，每项支持 `type`（`ollama` / `openai`）、`label`、`url`、`api_key`、`model`、`extra_body`、`context`、`concurrency`、`vision` |
 | `DEFAULT_SOURCE` / `DEFAULT_MODEL_INDEX` | 默认模型源与默认模型下标 |
 | `GLOBAL_CTX` / `PREDICT` / `THINK_BUDGET` / `TEMPERATURE` / `TOP_K` / `TOP_P` / `REPEAT_PENALTY` | 生成参数；`PREDICT` 只约束正文，推理模型另加 `THINK_BUDGET`（默认 1024）的思考额度，源里明确关闭思考时不叠加；`GLOBAL_CTX`/`TOP_K`/`REPEAT_PENALTY` 只对 ollama 直接生效，OpenAI 兼容源需在模型源里开启 `send_sampling` 或写进 `extra_body`；`GLOBAL_CTX` 是默认值，单个源可用 `context` 覆盖 |
@@ -166,7 +168,7 @@ MODELS = {
 > **表情包不在 git 里。** `resources/emotions/` 有 372 MB 图片，被 `.gitignore` 排除，所以
 > `git clone` 下来只有代码。想要开箱即用（代码 + 全部 2613 张表情包），到
 > [Releases](https://github.com/Nekobrush/tomato-chat-v2/releases) 下载
-> `tomato-chat-v2.1.0.zip` 解压即可，不用再 clone。没有表情包时机器人照常工作，只是只发文字。
+> `tomato-chat-v2.2.0.zip` 解压即可，不用再 clone。没有表情包时机器人照常工作，只是只发文字。
 
 按情绪分文件夹放图片即可，支持 `.png/.jpg/.jpeg/.gif/.webp`：
 
@@ -237,13 +239,13 @@ http://127.0.0.1:8765/webui/
 | 测试群聊 | 不经过 QQ 的本地群聊：自建多个模拟成员（QQ 号随机生成且互不重复）、选一个身份发言，回复按真实链路生成并**自动分条**；用 `test-chat` 独立记忆，不影响任何真实群 |
 | 模型与设置 | 左侧索引按分类分页（基本 / 白名单 / 模型 / 生成参数 / 行为概率 / 记忆，点一下只显示那一页）：配置识别图片、分条规则；白名单页管群号与 bot 账号策略；模型源以摘要列表呈现，点「编辑」在弹窗里改地址 / API Key / `extra_body`，还能一键「拉取模型列表」；另有默认模型、生成参数（含思考额外预算）、行为概率、记忆条数 |
 | 人格与提示词 | 左侧索引分页（分层提示词 / 示例与消息装饰 / 纠正提示 / 场景与兜底 / 设定书 / 调试预览）：分层编辑人设（① 常驻前缀 ② 说话方式 ③ 人格设定）、few-shot 示例、消息起始符/前缀/后缀/结束符、两条纠正提示、调用失败兜底、私聊说明、群聊聚焦指令、时间身份说明、空回复兜底；导入/编辑酒馆世界书与角色书；从角色卡（PNG / JSON）拆出人格层、示例与角色书；调试预览一眼看清本轮实际发给模型的消息 |
-| 运行日志 | 查看 `logs/bot.log` 最近 400 行，WARNING/ERROR 高亮，新行只追加不重绘，可勾选自动刷新 |
+| 运行日志 | 查看最近 400 行，可在**业务日志** `logs/app.log` 与**访问日志** `logs/access.log` 之间切换；WARNING/ERROR 高亮，新行只追加不重绘，可勾选自动刷新 |
 | 关于 | 版本、启动时间、配置与日志位置说明 |
 
 ### 群名与测试群聊
 
 - **群名**：机器人连上 QQ 后会顺手拉取群名，缓存到 `data/group_names.json`（1 小时内不重复拉取）；离线时用缓存，没有缓存就显示群号。侧栏与标题优先显示群名；点标题旁的铅笔（或直接点标题）就地改备注，输入框用当前群名当占位符，留空回车恢复群号。
-- **测试群聊**：侧栏的固定入口，不经过 QQ 也能完整体验群聊。可以自建多个模拟成员（名字自己起，QQ 号随机生成且互不重复），发言时选一个身份；回复走真实提示词与模型链路，并按「分条发送」切成多条气泡——分条规则留空时，测试群聊用内置的**句末标点 + 60 字上限**兜底，所以不会出现一整段长文。消息与记忆都挂在固定的 `test-chat` 会话下，「重置群聊」只清这个会话。
+- **测试群聊**：侧栏的固定入口，不经过 QQ 也能完整体验群聊。是否回复与真实群聊共用同一条决策入口（`pipeline.decide`），没有第二套概率判断。可以自建多个模拟成员（名字自己起，QQ 号随机生成且互不重复），发言时选一个身份；回复走真实提示词与模型链路，并按「分条发送」切成多条气泡——分条规则留空时，测试群聊用内置的**句末标点 + 60 字上限**兜底，所以不会出现一整段长文。消息与记忆都挂在固定的 `test-chat` 会话下，「重置群聊」只清这个会话。
 
 ### 分条发送
 
@@ -312,7 +314,7 @@ http://127.0.0.1:8765/webui/
 
 后面接 few-shot 示例，再是流式记忆，最后是每轮临时拼到**最后一条 user 消息尾部**的东西：当前时间、纠正提示、设定书命中的条目、聚焦对象。之所以不插到前面，是因为 LM Studio 的 Qwen 模板不接受中途出现的 system 消息，而且放尾部不会破坏前缀缓存。
 
-**设定书**（酒馆 World Info v2 / 角色书）存在 `webui_books.json`，可以粘贴导入、逐条编辑、导出回酒馆格式。命中规则与酒馆一致：`constant` 常驻必中，否则主关键词命中后再按 `selectiveLogic`（AND ANY / NOT ALL / NOT ANY / AND ALL）判副关键词，可选按 `probability` 掷骰，最后按 `order` 排序并受字数预算约束。酒馆的 `position` / `depth`（插在角色定义前后、按深度插入）**无法照搬**——导入时会保留原值，但实际注入位置固定在尾部。
+**设定书**（酒馆 World Info v2 / 角色书）存在 `data/webui_books.json`，可以粘贴导入、逐条编辑、导出回酒馆格式。命中规则与酒馆一致：`constant` 常驻必中，否则主关键词命中后再按 `selectiveLogic`（AND ANY / NOT ALL / NOT ANY / AND ALL）判副关键词，可选按 `probability` 掷骰，最后按 `order` 排序并受字数预算约束。酒馆的 `position` / `depth`（插在角色定义前后、按深度插入）**无法照搬**——导入时会保留原值，但实际注入位置固定在尾部。
 
 **角色卡**支持 PNG（读 `tEXt`/`iTXt` 里的 `chara`/`ccv3` 块）和 JSON 两种。导入前会先给一份预览（名字、人格层字数、角色书条数），确认后才写入：`description` + `personality` + `system_prompt` 拼成人格层，`mes_example`（或 `first_mes`）拆成示例，`character_book` 转成角色书。
 
@@ -326,12 +328,12 @@ http://127.0.0.1:8765/webui/
 
 ### 配置存在哪里
 
-网页上保存的设置写到项目根目录的 **`webui_config.json`**，`bot_config.py` 在导入时会读它并覆盖同名默认值，所以重启后依然生效，也不用改 Python 源码。
+网页上保存的设置写到 **`data/webui_config.json`**（根目录旧文件首次启动会自动迁移），`bot_config.py` 在导入时会读它并覆盖同名默认值，所以重启后依然生效，也不用改 Python 源码。
 
-- 删掉 `webui_config.json` 就回到 `bot_config.py` 里的默认值；
+- 删掉 `data/webui_config.json` 就回到 `bot_config.py` 里的默认值；
 - 群开关、水群概率这类运行期状态只存在内存里，重启后回到默认；
-- 人格与提示词（含 **AI 名字**）单独存在 **`webui_prompts.json`**，删掉就回到代码里的默认文案和 `bot_config.AI_NAME`；保存时会在进程内重新构建提示词，下一条回复即生效，不用重启；
-- 设定书存在 **`webui_books.json`**，删掉就回到没有设定书的状态；
+- 人格与提示词（含 **AI 名字**）单独存在 **`data/webui_prompts.json`**，删掉就回到代码里的默认文案和 `bot_config.AI_NAME`；保存时会在进程内重新构建提示词，下一条回复即生效，不用重启；
+- 设定书存在 **`data/webui_books.json`**，删掉就回到没有设定书的状态；
 - 记忆默认只存内存；把「记忆持久化」打开后每个会话写一份 `data/memory/<群号或会话>-<hash>.json`，重启后自动读回。
 
 提示词文案里支持占位符，运行时替换：人设里的 `{ai_name}`（AI 名字）、`{emotions}`（11 个情绪清单），太长提示里的 `{limit}`（`RESP_LEN_LIMIT`），聚焦指令里的 `{who}` / `{target}` / `{quoted}`，时间说明里的 `{timestamp}` / `{time}` / `{self_id}`。花括号写错不会崩溃，会被原样保留。
@@ -379,7 +381,13 @@ tomato-chat/
 ├── launcher.py                 # 一键启动：准备环境 → 启动 → 打开网页
 ├── start.bat                   # Windows 双击启动
 ├── bot_config.py               # 业务配置
-├── webui_config.json           # 网页保存的覆盖配置（删除即回默认，自动生成）
+├── data/
+│   ├── webui_config.json       # 网页保存的覆盖配置（删除即回默认，自动生成）
+│   ├── webui_prompts.json      # 人格与提示词
+│   ├── webui_books.json        # 酒馆设定书/角色书
+│   ├── memory/                 # 记忆持久化
+│   ├── testchat.json           # 测试群聊数据
+│   └── group_names.json        # 群名缓存
 ├── .env / .env.example         # NoneBot 原生配置
 ├── requirements.txt
 ├── bot_plugins/
@@ -401,9 +409,10 @@ tomato-chat/
 ├── webui/                      # 网页控制台（挂在 NoneBot 的 FastAPI 上）
 │   ├── __init__.py             # setup(app)：路由、静态页面、日志文件
 │   ├── api.py                  # /api/* 接口
-│   ├── config_store.py         # 配置校验、保存与 webui_config.json
+│   ├── config_store.py         # 配置校验、保存与 data/webui_config.json
 │   └── static/                 # index.html / style.css / app.js
-├── logs/bot.log                # 运行时日志（自动生成）
+├── logs/app.log                # 业务与框架日志（自动生成，按天轮转）
+├── logs/access.log             # HTTP 访问日志（自动生成）
 ├── resources/emotions/         # 表情包
 └── tests/                      # pytest 测试
 ```
@@ -416,7 +425,7 @@ pytest -q
 ruff check .
 ```
 
-当前 297 个用例全部通过，覆盖指令解析、记忆裁剪/合并与 token 预算、模型切换与同步、两种模型后端的请求/错误处理、内容预算与完整句裁剪、生成流程、提示词前缀稳定性与分层、回复排队与合并、私聊（配置开关与白名单）、多模态图片链路与触发规则、酒馆世界书导入导出与尾部注入、角色卡（JSON / PNG）拆层、bot 账号策略与测试群聊决策链、模型源发现，以及 WebUI 的配置校验与接口和插件冒烟。
+当前 315 个用例全部通过，覆盖指令解析、记忆裁剪/合并与 token 预算、模型切换与同步、两种模型后端的请求/错误处理、内容预算与完整句裁剪、生成流程、提示词前缀稳定性与分层、回复排队与合并、私聊（配置开关与白名单）、多模态图片链路与触发规则、酒馆世界书导入导出与尾部注入、角色卡（JSON / PNG）拆层、bot 账号策略与决策层（短路链、概率、消息裁剪、与测试群聊共用入口）、测试群聊、模型源发现、分层日志，以及 WebUI 的配置校验与接口和插件冒烟。
 
 项目元数据、依赖与 `pytest` / `ruff` 配置都在 `pyproject.toml`；版本号只在 [`bot_plugins/ai_chat/_version.py`](bot_plugins/ai_chat/_version.py) 里写一次，WebUI 的 `/api/health` 也读它。
 

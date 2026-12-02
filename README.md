@@ -30,6 +30,11 @@ multimodal image input.
   full memory list). The "Models & settings"
   and "Persona & prompts" tabs paginate by category in the left index (one page at a time)
   instead of scrolling a single long page.
+- **Decision layer** — whether the bot speaks comes from the recent window plus group
+  state: an @ always answers, repeated lines get echoed without a model call, a quiet group
+  gets an icebreaker after 45 minutes, everything else rolls against
+  `base(state) + interest - cooldown - frequency - speed`, and the plan also picks which
+  memory items to send. All knobs live under Models & settings › Decision layer.
 - **Test group chat** — a local chat room that never touches QQ: create as many simulated
   members as you like (custom names, random unique QQ numbers), speak as any of them, and the
   bot answers through the real prompt pipeline, automatically split into several bubbles
@@ -91,7 +96,7 @@ Open <http://127.0.0.1:8765/webui/> for the console.
 
 > **Stickers are not in git.** `resources/emotions/` holds ~372 MB of images and is ignored by
 > git, so a plain `git clone` gives you code only. If you want the ready-to-run package (code +
-> all 2613 stickers), download `tomato-chat-v2.1.0.zip` from
+> all 2613 stickers), download `tomato-chat-v2.2.0.zip` from
 > [Releases](https://github.com/Nekobrush/tomato-chat-v2/releases), unpack it and skip the clone.
 > Without stickers the bot still works, it just replies with text only.
 
@@ -122,9 +127,9 @@ Two layers:
 | --- | --- |
 | `.env` | NoneBot runtime: driver, host/port, `SUPERUSERS`, `COMMAND_START`, access token |
 | `bot_config.py` | Business defaults: model sources, probabilities, memory, vision, splitting |
-| `webui_config.json` | Overrides written by the console; delete it to fall back to `bot_config.py` |
-| `webui_prompts.json` | Persona and prompt overrides; delete it to restore the built-in defaults |
-| `webui_books.json` | Tavern world books / character books; delete it to drop all of them |
+| `data/webui_config.json` | Overrides written by the console; delete it to fall back to `bot_config.py` |
+| `data/webui_prompts.json` | Persona and prompt overrides; delete it to restore the built-in defaults |
+| `data/webui_books.json` | Tavern world books / character books; delete it to drop all of them |
 
 Model source example:
 
@@ -180,7 +185,7 @@ request no longer comes from localhost, the console requires that token.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 297 tests
+pytest -q          # 315 tests
 ruff check .       # lint
 ```
 
