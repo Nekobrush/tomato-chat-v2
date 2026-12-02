@@ -130,6 +130,46 @@
   </form>
 </dialog>
 
+<dialog id="model-dialog" class="dialog botmark-dialog">
+  <form method="dialog">
+    <div class="dialog-head"><h2 id="model-title">添加模型源</h2></div>
+    <div class="dialog-body">
+      <p class="hint">ollama 直接填 http://127.0.0.1:11434；LM Studio / DeepSeek / OneAPI 选 OpenAI 兼容，地址会自动补 /v1。</p>
+      <div class="field-row two">
+        <label class="field-row"><span>源名称</span><input id="model-name" maxlength="32" placeholder="例如 lmstudio"></label>
+        <label class="field-row"><span>显示名</span><input id="model-label" maxlength="40" placeholder="例如 LM Studio"></label>
+      </div>
+      <div class="field-row two">
+        <label class="field-row"><span>类型</span><select id="model-type">
+          <option value="ollama">ollama</option>
+          <option value="openai">OpenAI 兼容</option>
+        </select></label>
+        <label class="field-row"><span>API Key（本地可留空）</span><input id="model-key" type="password"></label>
+      </div>
+      <label class="field-row"><span>地址</span><input id="model-url" placeholder="http://127.0.0.1:1234"></label>
+      <div class="field-row">
+        <span>模型列表（每行一个）</span>
+        <div class="field-col">
+          <div class="field-tools">
+            <button type="button" id="model-discover" class="ghost small" data-action="model-discover">拉取模型列表</button>
+          </div>
+          <textarea id="model-list" rows="4" placeholder="qwen3.5-9b@q6_k"></textarea>
+        </div>
+      </div>
+      <label class="field-row"><span>能看图的模型（每行一个，* 表示全部）</span><textarea id="model-vision" rows="2"></textarea></label>
+      <label class="field-row"><span>extra_body（JSON，可留空）</span><textarea id="model-extra" rows="3"></textarea></label>
+      <p id="model-error" class="form-error" hidden></p>
+    </div>
+    <div class="dialog-foot">
+      <span>改完记得点「保存并应用」</span>
+      <div class="dialog-foot-actions">
+        <button value="cancel" type="submit" class="ghost">取消</button>
+        <button value="ok" type="submit" class="primary">保存</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="botmark-dialog" class="dialog botmark-dialog">
   <form method="dialog">
     <div class="dialog-head"><h2 id="botmark-title">添加 bot 账号</h2></div>

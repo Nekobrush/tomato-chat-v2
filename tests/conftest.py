@@ -18,6 +18,23 @@ _cfg.MEMORY_STORE_PATH = ROOT / "data" / "__tests_should_not_write__"
 
 
 @pytest.fixture(autouse=True)
+def _ensure_default_source(monkeypatch: pytest.MonkeyPatch):
+    """本机默认模型源可能没拉取过模型列表，测试里退回到第一个有模型的源。"""
+    import bot_config as cfg
+
+    picks = (cfg.MODELS.get(cfg.DEFAULT_SOURCE) or {}).get("model") or []
+    if not picks:
+        fallback = next(
+            (name for name, spec in cfg.MODELS.items() if (spec.get("model") or [])),
+            None,
+        )
+        if fallback:
+            monkeypatch.setattr(cfg, "DEFAULT_SOURCE", fallback)
+            monkeypatch.setattr(cfg, "DEFAULT_MODEL_INDEX", 0)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_runtime_config(monkeypatch: pytest.MonkeyPatch):
     """测试不依赖本机的 webui_config.json：把易变的运行期配置钉回默认值。"""
     import bot_config as cfg

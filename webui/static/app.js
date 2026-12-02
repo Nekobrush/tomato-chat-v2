@@ -1150,12 +1150,13 @@
       return botmarksEditor(value || {});
     }
     if (field.kind === "source") {
-      const names = Object.keys(state.config?.MODELS || {});
+      const models = modelDraft();
+      const names = Object.keys(models);
       return `<select data-key="${key}">${names
-        .map((name) => `<option value="${esc(name)}" ${name === value ? "selected" : ""}>${esc(name)}（${esc(state.config?.MODELS?.[name]?.label || name)}）</option>`)
+        .map((name) => `<option value="${esc(name)}" ${name === value ? "selected" : ""}>${esc(name)}（${esc(models[name]?.label || name)}）</option>`)
         .join("")}</select>`;
     }
-    if (field.kind === "models") return `<div class="models-editor" id="models-editor">${modelsEditor(value)}</div>`;
+    if (field.kind === "models") return modelsEditor();
     if (field.kind === "bool") {
       return `<label class="switch"><input type="checkbox" data-key="${key}" ${value ? "checked" : ""}><span></span></label>`;
     }
@@ -1192,44 +1193,177 @@
       .filter(Boolean);
   }
 
-  function modelsEditor(models) {
-    const typeOptions = (current) =>
-      [
-        ["ollama", "ollama"],
-        ["openai", "OpenAI 兼容"],
-      ]
-        .map(([value, label]) => {
-          const selected = current === value || (value === "openai" && ["lmstudio", "api", "openai-compatible", "openai_compatible", "lm-studio"].includes(current));
-          return `<option value="${value}" ${selected ? "selected" : ""}>${label}</option>`;
-        })
-        .join("");
-    return `${Object.entries(models || {})
-      .map(
-        ([name, spec]) => `
-      <div class="model-card" data-source="${esc(name)}">
-        <div class="model-card-head">
-          <input data-model-field="name" value="${esc(name)}" aria-label="模型源名称">
-          <span class="badge">${esc(spec.type || "ollama")}</span>
-          <span class="spacer"></span>
-          <button type="button" class="danger-text" data-action="model-remove" style="font-size:12px;padding:3px 9px">删除</button>
-        </div>
-        <div class="model-grid">
-          <label>显示名<input data-model-field="label" value="${esc(spec.label || name)}"></label>
-          <label>类型<select data-model-field="type">${typeOptions(spec.type || "ollama")}</select></label>
-          <label class="wide">地址<input data-model-field="url" value="${esc(spec.url || "")}" placeholder="http://127.0.0.1:1234"></label>
-          <label class="wide">API Key（本地服务可留空）<input data-model-field="api_key" type="password" value="${esc(spec.api_key || "")}"></label>
-          <label class="wide">模型列表（每行一个）<textarea data-model-field="model">${esc((spec.model || []).join("\n"))}</textarea></label>
-          <label class="wide">能看图的模型（每行一个，留空按名字自动判断；填 * 表示这个源全都支持）<textarea data-model-field="vision" placeholder="qwen3.5-9b@q6_k">${esc(visionText(spec.vision))}</textarea></label>
-          <label class="wide">extra_body（JSON，可留空）<textarea data-model-field="extra_body">${esc(spec.extra_body ? JSON.stringify(spec.extra_body, null, 2) : "")}</textarea></label>
-        </div>
-      </div>`,
-      )
-      .join("")}
-    <div><button type="button" data-action="model-add" style="font-size:12.5px;padding:4px 11px">+ 添加模型源</button></div>`;
+  function modelDraft() {
+    if (!state.modelsDraft) {
+      state.modelsDraft = JSON.parse(JSON.stringify(state.config?.MODELS || {}));
+    }
+    return state.modelsDraft;
+  }
+
+  function modelSummary(name, spec) {
+    const count = Array.isArray(spec.model) ? spec.model.length : 0;
+    const kind = spec.type === "openai" ? "OpenAI 兼容" : "ollama";
+    return `${spec.label || name} · ${kind} · ${spec.url || "未填地址"} · ${count} 个模型`;
+  }
+
+  function modelRowHtml(name, spec) {
+    return `<span class="mono">${esc(name)}</span>
+      <span class="botmark-summary">${esc(modelSummary(name, spec))}</span>
+      <span class="spacer"></span>
+      <button type="button" class="ghost small" data-action="model-edit" data-source="${esc(name)}">编辑</button>
+      <button type="button" class="danger-text" data-action="model-remove" data-source="${esc(name)}">删除</button>`;
+  }
+
+  function modelsEditor() {
+    const models = modelDraft();
+    const rows = Object.entries(models)
+      .map(([name, spec]) => `<div class="botmark-row" data-source="${esc(name)}">${modelRowHtml(name, spec)}</div>`)
+      .join("");
+    return `<div class="botmarks-editor" id="models-editor">
+      <div class="botmark-head">
+        <button type="button" class="primary small" data-action="model-add">添加模型源</button>
+      </div>
+      <div class="botmark-list">${rows || '<div class="empty small">还没有模型源，先添加一个。</div>'}</div>
+    </div>`;
+  }
+
+  function renderModelsList() {
+    const list = $("#models-editor .botmark-list");
+    if (!list) return;
+    const models = modelDraft();
+    const rows = Object.entries(models)
+      .map(([name, spec]) => `<div class="botmark-row" data-source="${esc(name)}">${modelRowHtml(name, spec)}</div>`)
+      .join("");
+    list.innerHTML = rows || '<div class="empty small">还没有模型源，先添加一个。</div>';
+    refreshSourceSelect();
+  }
+
+  function refreshSourceSelect() {
+    const el = $('[data-key="DEFAULT_SOURCE"]');
+    if (!el) return;
+    const models = modelDraft();
+    const names = Object.keys(models);
+    const current = el.value || state.config?.DEFAULT_SOURCE || "";
+    el.innerHTML = names
+      .map((name) => `<option value="${esc(name)}">${esc(name)}（${esc(models[name]?.label || name)}）</option>`)
+      .join("");
+    if (names.includes(current)) el.value = current;
+    else if (names.length) el.value = names[0];
+    if (el.value) state.config.DEFAULT_SOURCE = el.value;
+  }
+
+  function openModelDialog(name) {
+    const dialog = $("#model-dialog");
+    if (!dialog) return;
+    const models = modelDraft();
+    const editing = Boolean(name);
+    const spec = editing && models[name] ? models[name] : { label: "", type: "ollama", url: "", model: [] };
+    $("#model-title").textContent = editing ? `编辑模型源 ${name}` : "添加模型源";
+    const nameInput = $("#model-name");
+    nameInput.value = name || "";
+    nameInput.disabled = editing;
+    $("#model-label").value = spec.label || "";
+    $("#model-type").value = spec.type === "openai" ? "openai" : "ollama";
+    $("#model-url").value = spec.url || "";
+    $("#model-key").value = spec.api_key || "";
+    $("#model-list").value = (spec.model || []).join("\n");
+    $("#model-vision").value = visionText(spec.vision);
+    $("#model-extra").value = spec.extra_body ? JSON.stringify(spec.extra_body, null, 2) : "";
+    const err = $("#model-error");
+    if (err) {
+      err.hidden = true;
+      err.textContent = "";
+    }
+    dialog.returnValue = "";
+    dialog.showModal();
+    if (!editing) nameInput.focus();
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (dialog.returnValue !== "ok") return;
+        saveModelDialog(name);
+      },
+      { once: true },
+    );
+  }
+
+  function saveModelDialog(previous) {
+    const draft = modelDraft();
+    const name = ($("#model-name").value || "").trim();
+    const err = $("#model-error");
+    const fail = (message) => {
+      if (err) {
+        err.textContent = message;
+        err.hidden = false;
+      }
+      toast(message, "error");
+    };
+    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) return fail("源名称只能用字母、数字、下划线、点或短横线（1-32 位）");
+    if (!previous && draft[name]) return fail(`已经有一个叫 ${name} 的模型源了`);
+    const url = ($("#model-url").value || "").trim();
+    if (!url) return fail("地址不能为空");
+    const spec = {
+      label: ($("#model-label").value || "").trim() || name,
+      type: $("#model-type").value === "openai" ? "openai" : "ollama",
+      url,
+      model: ($("#model-list").value || "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    };
+    const apiKey = ($("#model-key").value || "").trim();
+    if (apiKey) spec.api_key = apiKey;
+    const vision = parseVision($("#model-vision").value);
+    if (vision !== null) spec.vision = vision;
+    const rawExtra = ($("#model-extra").value || "").trim();
+    if (rawExtra) {
+      try {
+        spec.extra_body = JSON.parse(rawExtra);
+      } catch {
+        return fail("extra_body 不是合法 JSON");
+      }
+    }
+    if (previous && previous !== name) delete draft[previous];
+    draft[name] = spec;
+    renderModelsList();
+    markDirty();
+    toast(previous ? `已更新模型源 ${name}` : `已添加模型源 ${name}`, "ok");
+  }
+
+  async function discoverModels() {
+    const type = $("#model-type").value;
+    const url = ($("#model-url").value || "").trim();
+    if (!url) {
+      toast("先填地址再拉取", "error");
+      return;
+    }
+    const button = $("#model-discover");
+    const old = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "拉取中…";
+    }
+    try {
+      const data = await api("/models/discover", {
+        method: "POST",
+        body: JSON.stringify({ type, url, api_key: $("#model-key").value || undefined }),
+      });
+      const models = data.models || [];
+      $("#model-list").value = models.join("\n");
+      toast(models.length ? `拉到 ${models.length} 个模型` : "这个源没有返回模型", models.length ? "ok" : "error");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = old;
+      }
+    }
   }
 
   function viewSettings() {
     const values = state.config || {};
+    state.modelsDraft = null;
     const active = clampSection(state.settingsSection, SETTING_GROUPS.length);
     const index = SETTING_GROUPS.map(
       (group, index) => `<button type="button" data-section="${index}" class="${index === active ? "active" : ""}">${esc(group.title)}</button>`,
@@ -1244,7 +1378,7 @@
             const field = fieldByKey(key);
             // 后端还没重启 / 老版本 API 可能没有这个字段，跳过而不是整页报错
             if (!field) return "";
-            const wide = field.kind === "botmarks";
+            const wide = field.kind === "botmarks" || field.kind === "models";
             return `
           <div class="setting${wide ? " is-wide" : ""}">
             <div>
@@ -1290,36 +1424,9 @@
   }
 
   function collectModels() {
-    const models = {};
-    for (const card of $$("#models-editor .model-card")) {
-      const get = (field) => card.querySelector(`[data-model-field="${field}"]`)?.value ?? "";
-      const name = get("name").trim();
-      if (!name) throw new Error("模型源名称不能为空");
-      const spec = {
-        label: get("label").trim() || name,
-        type: get("type") || "ollama",
-        url: get("url").trim(),
-        model: get("model")
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean),
-      };
-      const apiKey = get("api_key").trim();
-      if (apiKey) spec.api_key = apiKey;
-      const vision = parseVision(get("vision"));
-      if (vision !== null) spec.vision = vision;
-      const rawExtra = get("extra_body").trim();
-      if (rawExtra) {
-        try {
-          spec.extra_body = JSON.parse(rawExtra);
-        } catch {
-          throw new Error(`模型源 ${name} 的 extra_body 不是合法 JSON`);
-        }
-      }
-      models[name] = spec;
-    }
+    const models = modelDraft();
     if (!Object.keys(models).length) throw new Error("至少要保留一个模型源");
-    return models;
+    return JSON.parse(JSON.stringify(models));
   }
 
   function collectConfig() {
@@ -2238,21 +2345,31 @@
         break;
       }
       case "model-add": {
-        const editor = $("#models-editor");
-        if (!editor) break;
-        const name = `source${Object.keys(state.config.MODELS || {}).length + 1}`;
-        const wrapper = document.createElement("div");
-        wrapper.innerHTML = modelsEditor({
-          [name]: { label: name, type: "openai", url: "http://127.0.0.1:1234", model: [] },
-        });
-        const card = wrapper.querySelector(".model-card");
-        editor.insertBefore(card, editor.lastElementChild);
-        markDirty();
+        openModelDialog("");
+        break;
+      }
+      case "model-edit": {
+        const name = element.dataset.source || "";
+        if (name) openModelDialog(name);
+        break;
+      }
+      case "model-discover": {
+        discoverModels();
         break;
       }
       case "model-remove": {
-        element.closest(".model-card")?.remove();
-        markDirty();
+        const name = element.dataset.source || "";
+        const draft = modelDraft();
+        if (!name || !draft[name]) break;
+        confirmAction(`把模型源 ${name} 从配置里删掉？保存后生效。`, {
+          title: "删除模型源",
+          okText: "删除",
+        }).then((ok) => {
+          if (!ok) return;
+          delete draft[name];
+          renderModelsList();
+          markDirty();
+        });
         break;
       }
       case "save-config":

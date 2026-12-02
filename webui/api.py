@@ -970,6 +970,36 @@ async def sync_models(body: SyncIn | None = None) -> dict[str, Any]:
     return {"models": models, "model": _model_info()}
 
 
+class DiscoverIn(BaseModel):
+    type: str = "ollama"
+    url: str
+    api_key: str | None = None
+
+
+@router.post("/models/discover")
+async def discover_models(body: DiscoverIn) -> dict[str, Any]:
+    """按临时配置探测某个源现在有哪些模型，给「添加模型源」弹窗用。"""
+    from bot_plugins.ai_chat.errors import LLMError
+    from bot_plugins.ai_chat.providers import create_provider
+    from bot_plugins.ai_chat.providers.base import GenerationParams
+
+    spec: dict[str, Any] = {"type": body.type or "ollama", "url": body.url.strip()}
+    if body.api_key:
+        spec["api_key"] = body.api_key.strip()
+    provider = None
+    try:
+        provider = create_provider(
+            "probe", spec, params=GenerationParams.from_config(), timeout=cfg.REQUEST_TIMEOUT
+        )
+        models = await provider.list_models()
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        if provider is not None:
+            await provider.aclose()
+    return {"models": models}
+
+
 @router.post("/models/switch")
 async def switch_model(body: SwitchIn) -> dict[str, Any]:
     from bot_plugins.ai_chat.errors import LLMError

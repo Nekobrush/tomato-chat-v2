@@ -495,3 +495,15 @@ dialog::backdrop{background:#0d111a66}
 .link { border: 0; background: none; padding: 2px 0; color: var(--accent); font-size: 12.5px; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .empty.small { padding: 14px 10px; font-size: 12.5px; line-height: 1.7; }
+/* 模型源弹窗：两列字段 + 拉取按钮 */
+.field-row.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.field-row.two > .field-row { margin: 0; }
+#model-dialog .field-row { grid-template-columns: 118px minmax(0, 1fr); align-items: start; }
+#model-dialog .field-row > span { display: block; padding-top: 6px; }
+.field-col { display: flex; flex-direction: column; gap: 6px; }
+.field-tools { display: flex; justify-content: flex-end; }
+#models-editor .botmark-row .mono { min-width: 96px; }
