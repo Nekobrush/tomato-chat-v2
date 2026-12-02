@@ -513,3 +513,19 @@ dialog::backdrop{background:#0d111a66}
 .chip.active{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
 .toggle-row{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-3)}
 .toggle-row input{width:auto}
+
+.composer{position:relative}
+.mention-pop{
+  position:absolute;left:10px;right:10px;bottom:calc(100% + 6px);
+  max-height:240px;overflow:auto;z-index:30;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 14px 30px rgba(0,0,0,.16);padding:6px;
+}
+.mention-item{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+  padding:8px 10px;border:0;background:transparent;border-radius:8px;cursor:pointer;
+  font:inherit;color:inherit;text-align:left;
+}
+.mention-item:hover,.mention-item.active{background:rgba(0,0,0,.06)}
+.mention-name{font-weight:600}
+.mention-meta{color:var(--ink-3);font-size:12px}

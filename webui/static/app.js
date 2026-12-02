@@ -26,6 +26,8 @@
     testchatBusy: false,
     testchatMention: false,
     testchatNote: "",
+    mentionItems: [],
+    mentionIndex: 0,
     dragDepth: 0,
     logs: [],
     logAuto: true,
@@ -828,6 +830,78 @@
       .join("");
   }
 
+  function testchatMentionHint() {
+    return state.testchatMention
+      ? "这条会 @ 机器人，按回复策略决定回不回。"
+      : "没有 @ 时按水群概率随机，和真实群聊一致。";
+  }
+
+  function mentionCandidates() {
+    const data = state.testchat || {};
+    const botName = (state.config && state.config.AI_NAME) || "tomato";
+    const bots = [{ name: botName, user_id: null, isBot: true }];
+    return bots.concat((data.members || []).map((item) => ({ name: item.name, user_id: item.user_id, isBot: false })));
+  }
+
+  function mentionContext() {
+    const input = $("#testchat-text");
+    if (!input) return null;
+    const caret = input.selectionStart ?? 0;
+    const match = /@([^\s@]*)$/.exec(input.value.slice(0, caret));
+    if (!match) return null;
+    return { start: caret - match[0].length, end: caret, query: match[1].toLowerCase() };
+  }
+
+  function renderMentionPop() {
+    const pop = $("#mention-pop");
+    const input = $("#testchat-text");
+    if (!pop || !input) return;
+    const ctx = mentionContext();
+    const items = ctx
+      ? mentionCandidates().filter((item) => item.name.toLowerCase().includes(ctx.query))
+      : [];
+    if (!ctx || !items.length) {
+      pop.hidden = true;
+      pop.innerHTML = "";
+      state.mentionItems = [];
+      state.mentionIndex = 0;
+      return;
+    }
+    state.mentionItems = items;
+    state.mentionIndex = Math.min(state.mentionIndex || 0, items.length - 1);
+    pop.innerHTML = items
+      .map(
+        (item, index) =>
+          `<button type="button" class="mention-item${index === state.mentionIndex ? " active" : ""}" data-action="testchat-pick" data-index="${index}">
+            <span class="mention-name">${esc(item.name)}</span>
+            <span class="mention-meta">${item.isBot ? "机器人" : item.user_id}</span>
+          </button>`,
+      )
+      .join("");
+    pop.hidden = false;
+  }
+
+  function pickMention(index) {
+    const items = state.mentionItems || [];
+    const item = items[index];
+    const input = $("#testchat-text");
+    const ctx = mentionContext();
+    if (!item || !input || !ctx) return;
+    const inserted = `@${item.name} `;
+    input.value = input.value.slice(0, ctx.start) + inserted + input.value.slice(ctx.end);
+    const caret = ctx.start + inserted.length;
+    input.setSelectionRange(caret, caret);
+    state.testchatMention = Boolean(item.isBot);
+    const hint = $("#testchat-mention-hint");
+    if (hint) hint.textContent = testchatMentionHint();
+    const pop = $("#mention-pop");
+    if (pop) {
+      pop.hidden = true;
+      pop.innerHTML = "";
+    }
+    input.focus();
+  }
+
   function viewTestChat() {
     const data = state.testchat || { name: "测试群聊", members: [], messages: [] };
     const member = currentMember();
@@ -842,18 +916,17 @@
         <div class="chat-column">
           <div id="testchat-scroll" class="chat" role="log" aria-live="polite"></div>
           <form id="test-composer" class="composer" autocomplete="off">
+            <div id="mention-pop" class="mention-pop" hidden></div>
             <div class="composer-bottom" style="margin-bottom:8px">
               <span class="hint">以
                 <select id="testchat-member" ${options ? "" : "disabled"}>${options || ""}</select>
                 的身份发言
               </span>
-              <span class="composer-actions">
-                <button type="button" id="testchat-mention" class="ghost chip ${state.testchatMention ? "active" : ""}" aria-pressed="${state.testchatMention}">@ tomato</button>
-              </span>
+              <span class="composer-actions"><span class="hint">输入 @ 选择要 @ 的人</span></span>
             </div>
-            <textarea id="testchat-text" rows="2" maxlength="500" placeholder="说点什么…（Enter 发送，Shift+Enter 换行，@ 用上面的按钮）" aria-label="测试群聊内容"></textarea>
+            <textarea id="testchat-text" rows="2" maxlength="500" placeholder="说点什么…（输入 @ 选择对象，Enter 发送，Shift+Enter 换行）" aria-label="测试群聊内容"></textarea>
             <div class="composer-bottom">
-              <span class="hint">${state.testchatMention ? "这条会 @ 机器人，按回复策略决定回不回。" : "没有 @ 时按水群概率随机，和真实群聊一致。"}</span>
+              <span id="testchat-mention-hint" class="hint">${testchatMentionHint()}</span>
               <span class="composer-actions"><button class="primary" type="submit">发送</button></span>
             </div>
             <div id="testchat-result" class="composer-result"></div>
@@ -878,7 +951,7 @@
             <input id="testchat-prob" type="number" min="0" max="100" step="1" value="${Math.round((data.water_probability ?? 0.03) * 100)}" ${data.water_enabled ? "" : "disabled"}>
             <span class="hint">% 水群概率</span>
           </div>
-          <p class="hint">@ 按钮用来模拟「@ 了机器人」；没 @ 时按这里的概率随机决定回不回，和真实群聊同一套判定。</p>
+          <p class="hint">在输入框里打 @ 会列出成员，选中谁是机器人就按 @ 处理；没 @ 时按这里的概率随机决定回不回，和真实群聊同一套判定。</p>
           <h3 style="margin-top:18px">群名</h3>
           <div class="inline-form">
             <input id="testchat-name" maxlength="40" value="${esc(data.name || "")}">
@@ -965,6 +1038,8 @@
       state.testchatBusy = false;
       renderTestChat();
       renderHeader();
+      const mentionHint = $("#testchat-mention-hint");
+      if (mentionHint) mentionHint.textContent = testchatMentionHint();
       const input = $("#testchat-text");
       if (input) input.focus();
     }
@@ -2235,8 +2310,45 @@
       if (event.target.id === "logs-auto") state.logAuto = event.target.checked;
     });
 
+    $("#view").addEventListener("input", (event) => {
+      if (event.target.id === "testchat-text") {
+        state.mentionIndex = 0;
+        renderMentionPop();
+      }
+    });
+
+    $("#view").addEventListener("click", (event) => {
+      const pop = $("#mention-pop");
+      if (!pop || pop.hidden) return;
+      if (pop.contains(event.target) || event.target.id === "testchat-text") return;
+      pop.hidden = true;
+    });
+
     $("#view").addEventListener("keydown", (event) => {
       const target = event.target;
+      if (target.id === "testchat-text") {
+        const pop = $("#mention-pop");
+        if (pop && !pop.hidden) {
+          const items = state.mentionItems || [];
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            state.mentionIndex = (state.mentionIndex + step + items.length) % items.length;
+            renderMentionPop();
+            return;
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            pickMention(state.mentionIndex);
+            return;
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            pop.hidden = true;
+            return;
+          }
+        }
+      }
       if (target.id === "testchat-text" && event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         const form = $("#test-composer");
@@ -2360,14 +2472,8 @@
       case "goto-testchat":
         openGroup(WEBUI_TEST, "chat");
         break;
-      case "testchat-mention":
-        state.testchatMention = !state.testchatMention;
-        renderView();
-        renderTestChat();
-        {
-          const input = $("#testchat-text");
-          if (input) input.focus();
-        }
+      case "testchat-pick":
+        pickMention(Number(element.dataset.index));
         break;
       case "testchat-remove-member":
         removeTestChatMember(Number(element.dataset.userId));
