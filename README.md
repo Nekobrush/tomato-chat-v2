@@ -52,6 +52,9 @@ multimodal image input.
   before a trailing punctuation mark, the end marker always goes last.
 - **Multi-bubble replies** — split a reply by regex or by character count and send the
   pieces with a human-like delay (`base + per-char × length ± jitter`).
+- **Bot accounts** — mark any QQ as a bot and give it its own memory policy (ignore /
+  placeholder / full) and reply policy (never / only when @-mentioned / @ with reduced
+  eagerness / normal), so push-only bots and model-driven bots are handled differently.
 - **Group + private chat** — private messages reuse the persona, memory and stickers but
   skip group-only machinery (allow-list, water probability, queueing, commands).
 - **Queueing & focus** — simultaneous @mentions are queued per user, merged while typing,
@@ -88,7 +91,7 @@ Open <http://127.0.0.1:8765/webui/> for the console.
 
 > **Stickers are not in git.** `resources/emotions/` holds ~372 MB of images and is ignored by
 > git, so a plain `git clone` gives you code only. If you want the ready-to-run package (code +
-> all 2613 stickers), download `tomato-chat-v2.0.0.zip` from
+> all 2613 stickers), download `tomato-chat-v2.1.0.zip` from
 > [Releases](https://github.com/Nekobrush/tomato-chat-v2/releases), unpack it and skip the clone.
 > Without stickers the bot still works, it just replies with text only.
 
@@ -177,7 +180,7 @@ request no longer comes from localhost, the console requires that token.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 258 tests
+pytest -q          # 297 tests
 ruff check .       # lint
 ```
 
