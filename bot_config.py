@@ -133,6 +133,33 @@ MEMORY_STORE_PATH = BASE_DIR / "data" / "memory"
 #   debounce 约等于“一个人连打两句话的间隔”，本地 0.3–0.5 秒即可；
 #   TTL 约等于“等 4–6 条回复还没轮到就过时了”，即 4–6 × 单条生成耗时
 #   （本地 1–4 秒/条 → 20 秒；云端更快可以调小）。
+# ---------------------------------------------------------------- 决策层
+# 群聊要不要接话由 ai_chat.decision.DecisionEngine 判断，不再直接用水群概率掷骰。
+# 下面几项都能在网页「行为概率 › 决策层」里改。
+DECISION_MAX_WINDOW = 12            # 活跃滑窗最多回看几条（12 条记忆里取）
+DECISION_MAX_AGE = 600.0            # T_max：超过这么多秒的消息不进窗口
+DECISION_MAX_GAP = 180.0            # T_gap：相邻消息间隔超过就切断窗口
+DECISION_MEDIA_BIND_GAP = 20.0       # 图片/表情/粘贴与同人文本的绑定窗口（秒）
+DECISION_COLD_AFTER = 2700.0         # T_cold：这么久没动静算冷群（秒）
+DECISION_BOT_COOLDOWN = 600.0        # T_bot_cooldown：两次主动发言的最小间隔（秒）
+DECISION_PASTE_FLOOD_CHARS = 400     # 超过这么多字算超长粘贴，不参与关键词与字数统计
+DECISION_REPEAT_MAX_CHARS = 16       # 复读判定只看这么长的短文本
+DECISION_P_BASE_MONOLOGUE = 0.45     # 只有一个人说话时的基础意愿
+DECISION_P_BASE_DISCUSSION = 0.25     # 2~3 人谈论时的基础意愿
+DECISION_P_BASE_DISCUSSION_AFTER_SPEAK = 0.05  # 本窗口已经说过话后的谈论意愿
+DECISION_P_BASE_CROWDED = 0.02       # 多人混战时的基础意愿
+DECISION_INTEREST_HIT_BONUS = 0.08    # 命中一条世界书的兴趣加权
+DECISION_INTEREST_BONUS_MAX = 0.35    # 兴趣加权上限
+DECISION_COOLDOWN_PENALTY_MAX = 0.35  # 时间冷却惩罚上限
+DECISION_FREQ_WINDOW = 1200.0         # 统计话痨的窗口（秒）
+DECISION_FREQ_FREE_COUNT = 2          # 窗口内这么多次发言以内不惩罚
+DECISION_FREQ_PENALTY_STEP = 0.08     # 超一次扣多少
+DECISION_FREQ_PENALTY_MAX = 0.30      # 话痨惩罚上限
+DECISION_SPEED_PENALTY_THRESHOLD = 1.0  # 条/秒，超过开始扣
+DECISION_SPEED_PENALTY_STEP = 0.25      # 每超 1 条/秒扣多少
+DECISION_SPEED_PENALTY_MAX = 0.25       # 流速惩罚上限
+DECISION_P_MIN = 0.0                  # 最终概率下限
+DECISION_P_MAX = 0.90                 # 最终概率上限，留一点随机性
 PENDING_DEBOUNCE = 0.4     # 收到第一条后先等这么久，把同一波连发合并（秒）
 PENDING_TTL = 20.0         # 待办超过这么久还没轮到就丢弃（秒），别回过时的话
 PENDING_TEXT_LIMIT = 200   # 合并后的待办文本最多保留多长（字符）

@@ -36,6 +36,7 @@ async def chat_and_reply(
     *,
     silent: bool = False,
     images: list[str] | None = None,
+    plan: object | None = None,
 ) -> None:
     """调模型 → 发送（调用方需持有该群的锁）。
 
@@ -51,6 +52,7 @@ async def chat_and_reply(
             event.self_id,
             reply_id=event.message_id,
             images=parts or None,
+            plan=plan,
         )
     except LLMError as exc:
         logger.warning(f"[{group_id}] 生成回复失败：{exc}")

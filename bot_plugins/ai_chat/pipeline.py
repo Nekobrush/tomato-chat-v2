@@ -23,6 +23,7 @@ from .memory import (
     TIP_MARK,
     JsonMemoryStorage,
     MemoryStore,
+    Record,
 )
 from .model import llm
 from .text import collapse_whitespace, extract_emotions, remove_emojis
@@ -187,6 +188,7 @@ def remember_user(
     user_id: int | str,
     text: str,
     occurred_at: int | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> None:
     """记录用户消息。应在取群锁之前调用，让没抢到锁的消息也能按真实顺序落库。"""
     policy = bot_memory_policy(user_id)
@@ -194,7 +196,9 @@ def remember_user(
         return
     if policy == "placeholder":
         text = BOT_PLACEHOLDER
-    store.append(group_id, "user", format_user_message(nickname, user_id, text, occurred_at))
+    store.append(
+        group_id, "user", format_user_message(nickname, user_id, text, occurred_at), meta=meta
+    )
 
 
 def merge_pending_user(group_id: str) -> bool:
@@ -311,12 +315,42 @@ def memory_budget() -> int:
     return max(512, int(ctx * 0.35))
 
 
+def _apply_plan(dialog: list[Any], plan: Any) -> list[Any]:
+    """按决策层的计划裁剪历史、应用净化覆盖；``plan`` 为 None 时原样返回。"""
+    if plan is None:
+        return dialog
+    selected = [str(item) for item in (getattr(plan, "selected_ids", None) or [])]
+    overrides = getattr(plan, "overrides", None) or {}
+    by_id = {
+        str((getattr(record, "meta", None) or {}).get("id") or ""): record
+        for record in dialog
+    }
+    if getattr(plan, "state", "") == "cold_start":
+        return []
+    kept = [by_id[item] for item in selected if item in by_id] if selected else []
+    if not kept:
+        kept = dialog
+    result: list[Any] = []
+    for record in kept:
+        meta = getattr(record, "meta", None) or {}
+        override = overrides.get(str(meta.get("id") or "")) or meta.get("override") or {}
+        if override.get("folded"):
+            continue
+        text = record.content
+        description = str(override.get("description") or "").strip()
+        if description:
+            text = f"（{description}）{text}"
+        result.append(Record(role=record.role, content=text, mark=record.mark, meta=meta))
+    return result
+
+
 def build_messages(
     group_id: str,
     bot_id: int | str,
     focus: str | None = None,
     note: str | None = None,
     images: list[dict[str, str]] | None = None,
+    plan: Any = None,
 ) -> list[dict[str, Any]]:
     """组装请求消息，**让前缀尽量稳定**。
 
@@ -350,6 +384,7 @@ def build_messages(
     if tips:
         volatile_system.append(tips[-1])
     dialog = [record for record in records if record.role != "system"]
+    dialog = _apply_plan(dialog, plan)
 
     system_parts = [prompts.SYSTEM_MESSAGES[0]["content"], *persistent_system]
     messages: list[dict[str, Any]] = [
@@ -379,6 +414,11 @@ def build_messages(
     if images:
         # 图片挂在最后一条 user 上，这里补一句，提醒模型"这一条是有图的"
         tail_parts.append(f"（这条消息附带了 {len(images)} 张图片，请直接看图回应；看不清就直说看不清，不要假装在分析。）")
+    if plan is not None:
+        style_hint = str(getattr(plan, "style_hint", "") or "").strip()
+        if style_hint:
+            # 决策层的风格约束放尾部：离生成最近，又不动稳定前缀
+            tail_parts.append(f"【这一轮】{style_hint}")
     tail = "\n".join(part for part in tail_parts if part)
     if messages[-1]["role"] == "user":
         messages[-1] = {
@@ -580,9 +620,12 @@ async def generate_reply(
     note: str | None = None,
     images: list[dict[str, str]] | None = None,
     split_fallback: bool = False,
+    plan: Any = None,
 ) -> list[Message]:
     """调用模型并返回可直接发送的消息列表。调用方必须持有该群的锁。"""
-    messages = build_messages(group_id, bot_id, focus=focus, note=note, images=images)
+    messages = build_messages(
+        group_id, bot_id, focus=focus, note=note, images=images, plan=plan
+    )
     raw = await llm.chat(messages)
 
     without_emoji = remove_emojis(raw)

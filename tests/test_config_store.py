@@ -52,6 +52,17 @@ def test_save_writes_overlay_and_applies_values(sandbox):
     assert merged["MAX_MEMORY"] == 8
 
 
+def test_decision_settings_roundtrip(sandbox):
+    merged, _ = config_store.save(
+        {"DECISION_P_MAX": 0.75, "DECISION_P_BASE_MONOLOGUE": 0.5, "DECISION_MAX_WINDOW": 10}
+    )
+
+    assert cfg.DECISION_P_MAX == 0.75
+    assert cfg.DECISION_P_BASE_MONOLOGUE == 0.5
+    assert cfg.DECISION_MAX_WINDOW == 10
+    assert merged["DECISION_P_MAX"] == 0.75
+
+
 def test_split_settings_roundtrip(sandbox):
     merged, _ = config_store.save(
         {

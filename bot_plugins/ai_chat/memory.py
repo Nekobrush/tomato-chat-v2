@@ -10,8 +10,9 @@ import hashlib
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import bot_config as cfg
 
@@ -30,6 +31,7 @@ class Record:
     role: str
     content: str
     mark: str = DEFAULT_MARK
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def to_message(self) -> dict[str, str]:
         return {"role": self.role, "content": self.content}
@@ -106,6 +108,11 @@ class JsonMemoryStorage:
                     role=str(item.get("role") or "user"),
                     content=str(item.get("content") or ""),
                     mark=str(item.get("mark") or DEFAULT_MARK),
+                    meta=(
+                        item.get("meta")
+                        if isinstance(item.get("meta"), dict)
+                        else {}
+                    ),
                 )
                 for item in items
                 if isinstance(item, dict) and str(item.get("content") or "").strip()
@@ -119,7 +126,12 @@ class JsonMemoryStorage:
         payload = {
             "group_id": group_id,
             "records": [
-                {"role": record.role, "content": record.content, "mark": record.mark}
+                {
+                    "role": record.role,
+                    "content": record.content,
+                    "mark": record.mark,
+                    **({"meta": record.meta} if record.meta else {}),
+                }
                 for record in records
             ],
         }
@@ -203,8 +215,9 @@ class MemoryStore:
         role: str,
         content: str,
         mark: str = DEFAULT_MARK,
+        meta: dict[str, Any] | None = None,
     ) -> Record:
-        record = Record(role=role, content=content, mark=mark)
+        record = Record(role=role, content=content, mark=mark, meta=dict(meta or {}))
         records = self._ensure(group_id)
         # 先腾出位置再追加，保证新记录不会因为裁剪而立刻被删掉
         self._trim(group_id, max(self._max_record - 1, 0))

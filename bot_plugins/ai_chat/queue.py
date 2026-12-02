@@ -39,6 +39,7 @@ class Pending:
     occurred_at: int
     count: int = 1
     images: list[str] = field(default_factory=list)
+    plan: object | None = None
 
 
 class GroupQueue:
@@ -74,6 +75,7 @@ async def enqueue(
     text: str,
     *,
     images: list[str] | None = None,
+    plan: object | None = None,
 ) -> None:
     """把这次 @ 变成一条待办；同一个人连发只占一条。"""
     from .runtime import nickname
@@ -92,6 +94,7 @@ async def enqueue(
             message_id=int(event.message_id),
             self_id=int(event.self_id),
             occurred_at=occurred_at,
+            plan=plan,
             images=incoming,
         )
     else:
@@ -99,6 +102,7 @@ async def enqueue(
         existing.message_id = int(event.message_id)
         existing.occurred_at = occurred_at
         existing.count += 1
+        existing.plan = plan or existing.plan
         # 合并时也合并图片，但总量受配置限制，避免一次塞十几张图
         limit = max(1, int(cfg.VISION_MAX_IMAGES))
         existing.images = (existing.images + incoming)[-limit:]
@@ -138,12 +142,14 @@ async def _reply(bot: Bot, group_id: str, item: Pending) -> None:
     focus = pipeline.focus_hint(item.nickname, item.user_id, item.text, item.count)
     parts = await vision.load_parts(item.images) if item.images else []
     try:
+        extra: dict[str, object] = {"plan": item.plan} if item.plan is not None else {}
         messages = await pipeline.generate_reply(
             group_id,
             item.self_id,
             reply_id=item.message_id,
             focus=focus,
             images=parts or None,
+            **extra,
         )
     except LLMError as exc:
         logger.warning(f"[{group_id}] 生成回复失败：{exc}")

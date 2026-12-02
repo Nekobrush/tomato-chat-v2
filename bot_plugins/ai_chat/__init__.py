@@ -20,16 +20,19 @@
 from __future__ import annotations
 
 import random
+import time
 
 from nonebot import get_driver, on_message
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot, GroupMessageEvent
+from nonebot.log import logger
 from nonebot.plugin import PluginMetadata
 
 import bot_config as cfg
 
 from . import pipeline
 from .commands import USAGE_TEXT, handle_command
+from .decision import DecisionConfig, DecisionEngine
 from .model import llm
 from .runtime import STATES, GroupState, nickname
 from .runtime import state as _state
@@ -81,6 +84,34 @@ async def _vision_ready() -> bool:
     return await llm.async_supports_vision()
 
 
+def _mark_spoke(state: GroupState) -> None:
+    now = time.time()
+    state.last_reply = now
+    state.bot_replies.append(now)
+    del state.bot_replies[:-50]
+
+
+def _sender_kind(event: GroupMessageEvent) -> str:
+    """human / self / push_bot / ai_bot：bot 账号按记忆策略区分。"""
+    if int(event.user_id) == int(event.self_id):
+        return "self"
+    uid = str(event.user_id)
+    accounts = getattr(cfg, "BOT_ACCOUNTS", None) or {}
+    if not isinstance(accounts, dict) or uid not in accounts:
+        return "human"
+    return "push_bot" if pipeline.bot_memory_policy(uid) == "ignore" else "ai_bot"
+
+
+def _message_type(text: str, has_image: bool) -> str:
+    if len(text) > int(getattr(cfg, "DECISION_PASTE_FLOOD_CHARS", 400)):
+        return "paste_flood"
+    if has_image and text:
+        return "mixed"
+    if has_image:
+        return "image_only"
+    return "text"
+
+
 @chat_matcher.handle()
 async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
     group_id = str(event.group_id)
@@ -99,42 +130,84 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
     from .queue import enqueue
 
     display_text = text or "[图片]"
-
-    # bot 账号的回复策略：ignore 直接不理；mention / mention_low 只在被 @ 时回
     is_tome = event.is_tome()
     reply_policy = pipeline.bot_reply_policy(event.user_id)
     if reply_policy == "ignore":
         merge_pending(group_id)
         return
 
-    # 先按事件时间记录，再排队生成：本地生成一次要几秒，晚记录会把时间线压平
+    meta = {
+        "id": str(event.message_id),
+        "uid": str(event.user_id),
+        "name": nickname(event),
+        "kind": _sender_kind(event),
+        "mtype": _message_type(text, bool(sources)),
+        "at": is_tome,
+        "reply_to": str(getattr(getattr(event, "reply", None), "message_id", "") or ""),
+        "ts": float(event.time or time.time()),
+    }
     occurred_at = int(event.time) * 1000 if event.time else None
-    pipeline.remember_user(group_id, nickname(event), event.user_id, display_text, occurred_at)
+    # 先按事件时间记录，再排队生成：本地生成一次要几秒，晚记录会把时间线压平
+    pipeline.remember_user(
+        group_id, nickname(event), event.user_id, display_text, occurred_at, meta=meta
+    )
 
     if reply_policy in {"mention", "mention_low"} and not is_tome:
         # 只回应 @ 的 bot：普通发言既不触发生成，也不参与水群
         merge_pending(group_id)
         return
 
-    if is_tome:
-        # @ 机器人、或者有人回复机器人的消息：图必看
-        # 生成期间再 @ 的人不会各排一条：同一人合并、不同人按顺序排队
-        roll = random_float() if reply_policy == "mention_low" else 0.0
-        if not pipeline.should_reply(
-            reply_policy, is_tome=True, roll=roll, low_chance=cfg.BOT_MENTION_LOW_PROBABILITY
-        ):
-            merge_pending(group_id)
-            return
-        await enqueue(bot, event, display_text, images=sources)
-        return
-
-    # 其他人发的图：只有真的轮到水群开口时才去看，避免白白下载
-    if not state.water_enabled or random_float() > state.water_probability:
+    if not is_tome and not state.water_enabled:
+        # 群里关掉了自动聊天：只对 @ 有反应
         merge_pending(group_id)
         return
 
-    async with pipeline.group_lock(group_id):
-        await chat_and_reply(bot, event, display_text, silent=True, images=sources)
+    # 决策层：是否回复、回哪条、带哪些上下文，都由 DecisionEngine 判定
+    plan = DecisionEngine(DecisionConfig.from_cfg()).evaluate(
+        pipeline.store.records(group_id),
+        bot_id=event.self_id,
+        last_processed_id=state.last_msg_id,
+        bot_last_reply=state.last_reply or None,
+        bot_replies=list(state.bot_replies),
+        books=pipeline.books(),
+        roll=random_float(),
+    )
+    state.last_msg_id = str(event.message_id)
+    logger.info(f"[{group_id}] 决策 {plan.as_log()}")
+
+    if reply_policy == "mention_low" and is_tome and plan.action == "reply":
+        # 被 @ 也按概率决定回不回，避免被当成有求必应的客服
+        allowed = pipeline.should_reply(
+            "mention_low",
+            is_tome=True,
+            roll=random_float(),
+            low_chance=cfg.BOT_MENTION_LOW_PROBABILITY,
+        )
+        if not allowed:
+            merge_pending(group_id)
+            return
+
+    if plan.action == "skip":
+        merge_pending(group_id)
+        return
+
+    if plan.action == "repeat":
+        from .messaging import reply_text
+
+        await reply_text(bot, event, plan.repeat_text)
+        _mark_spoke(state)
+        return
+
+    if plan.state == "at_mention":
+        # 被点名：走排队，保证同一波连发只回一次、不同人依次回复
+        await enqueue(bot, event, display_text, images=sources, plan=plan)
+    else:
+        # 水群/破冰：像以前一样在群锁内直接回，不排队，免得把别人的 @ 拖住
+        async with pipeline.group_lock(group_id):
+            await chat_and_reply(
+                bot, event, display_text, silent=True, images=sources, plan=plan
+            )
+    _mark_spoke(state)
 
 
 def random_float() -> float:

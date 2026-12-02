@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from nonebot import get_driver
 from nonebot.adapters.onebot.v11 import GroupMessageEvent
@@ -19,6 +19,10 @@ class GroupState:
     enabled: bool = True
     water_enabled: bool = False
     water_probability: float = cfg.DEFAULT_WATER_PROBABILITY
+    # 决策层用：处理游标、上次发言时间、近期发言时间戳（话痨惩罚）
+    last_msg_id: str = ""
+    last_reply: float = 0.0
+    bot_replies: list[float] = field(default_factory=list)
 
 
 STATES: dict[str, GroupState] = {group_id: GroupState() for group_id in cfg.ALLOW_GROUPS}
