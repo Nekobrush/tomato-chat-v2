@@ -73,7 +73,7 @@ Start-Process .\.venv\Scripts\python.exe -ArgumentList "main.py" -WindowStyle Hi
 | `webui/api.py` | 控制台 REST API（30+ 端点，见下） | 换行是 CRLF；改端点要同步前端与 `tests/test_webui_api.py` |
 | `webui/config_store.py` | 可在线修改的配置项清单（`FIELDS`）与覆盖文件读写 | 加一个设置项先在这里声明字段 |
 | `webui/group_names.py` | 群名缓存（`data/group_names.json`，TTL 1h） | 取不到群名时就退回群号 |
-| `webui/static/*` | 控制台前端（单文件 `app.js`、`style.css`、`index.html`、`theme.js`） | 无构建、无框架；改完必须手动点一遍 |
+| `webui/static/*` | 控制台前端（单文件 `app.js`、`style.css`、`index.html`、`theme.js`） | 无构建、无框架；改完由维护者人工验收，agent 不做点按自检 |
 | `tests/` | pytest（HTTP 用 FastAPI TestClient，不启真实服务器） | `conftest.py` 已隔离配置/提示词/记忆，别绕过 |
 | `tools/` | `bench_prompt.py`（对比提示词长度与 prefill 耗时）、`pack_release.ps1`（发版打包） | 打包脚本必须 UTF-8 with BOM |
 | `launcher.py` / `start.bat` | 一键启动：建 venv、装依赖、起服务、开浏览器 | `start.bat` 必须 CRLF |
@@ -122,8 +122,8 @@ Start-Process .\.venv\Scripts\python.exe -ArgumentList "main.py" -WindowStyle Hi
    `grid-template-rows`——这两种都在这台机器上失败过。
 8. **推理模型**：Qwen3 / DeepSeek-R1 会把 token 花在思考上，需要模型源 `extra_body` 里加
    `{"reasoning_effort": "none"}`；`chat_template_kwargs.enable_thinking=false` 在 LM Studio 下无效。
-9. **改动后要真跑一遍**：纯前端改动也要打开 `http://127.0.0.1:8765/webui/` 点一遍（新增视图、
-   空状态、长列表都要看），后端改动至少 `curl` 一次真实端点。
+9. **自检范围**：agent 只跑 `pytest -q` / `ruff check .` / `node --check`，后端改动用 HTTP 接口验证；
+   前端界面点按、截图与验收由维护者本人完成——**不要用 computer-use 自检**。交付说明里写清「改了什么、去哪里点」。
 
 ## 多 agent 并行协作规范
 
@@ -162,6 +162,9 @@ node --check webui\static\app.js
 ```
 
 - 新功能要有测试；纯文案/样式改动至少说明「手动验证步骤」。
+- **不要用 computer-use 自检**（点浏览器、截图、按坐标点按钮都不做）：维护者要求界面验收由他本人完成。
+  agent 只做三件事——`pytest -q`、`ruff check .`、`node --check`；改后端需要真实请求时用 HTTP 接口验证（curl / python 客户端），
+  并在交付说明里写清「改了什么、去哪里点什么」供维护者复查。
 - 不留调试代码：探针、`console.log`、临时脚本（`_patch.py` 之类）、被注释掉的旧实现。
 - **平时不要在功能提交里改 `README*.md` / `CHANGELOG.md`**：维护者要求把这些留到推送 GitHub 前一次性补齐，功能提交只做代码 + 测试。
 
@@ -208,6 +211,7 @@ node --check webui\static\app.js
 - [ ] 只改了自己 owner 的文件；共享热点文件没有和别人同时改
 - [ ] `pytest -q` 全绿（基线 269，新增用例数写进提交信息）
 - [ ] `ruff check .` 全绿；`node --check webui/static/app.js` 通过
-- [ ] 手动验证过：改后端 → 真调一次接口；改前端 → 浏览器里点一遍（含空状态）
+- [ ] 改后端时用 HTTP 接口验证过（不经浏览器）；改前端**不做** computer-use 自检，交付里写清人工验收步骤
+- [ ] 没有截图/点按自检留下的临时探针或临时默认值（如临时改过 `state.xxx` 默认值，必须改回）
 - [ ] 本次提交**没有**夹带 README / CHANGELOG（文档留到推送 GitHub 前一次性补齐）
 - [ ] 没有调试残留；没有提交运行期文件；没有 `git push`
